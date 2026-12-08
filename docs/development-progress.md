@@ -46,3 +46,6 @@ E08 final 0c6133d CI 48123589947 passed. Scoped synthetic geographic aggregation
 
 ## E10 initial core
 E09 final 7891a50 passed CI 48127247157. Added synthetic deterministic threshold governance, quality-gated evaluation, immutable evidence, active case fingerprint and atomic audit/outbox. See api/e10-risk.md. CI pending; no production risk policies approved.
+
+## E10-B/C
+698f53d passed CI 48134764625. Added robust MAD, EWMA, fixed recent-segment shift screening and independently authorised cross-domain corroboration; exact latest publication, matched-term baseline, source support and freshness gates. Exploratory only; no automatic case creation. See algorithms/e10-anomaly.md. New CI pending.
