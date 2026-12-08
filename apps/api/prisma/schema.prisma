@@ -428,6 +428,7 @@ model DataSource {
   ownerRef String
   sensitivity Sensitivity
   allowedPurposes String[]
+  domains Domain[]
   usageTerms String
   refreshHours Int?
   enabled Boolean @default(false)
@@ -461,6 +462,8 @@ model ImportBatch {
   synthetic Boolean @default(true)
   state BatchState @default(RECEIVED)
   submittedBy String
+  domain Domain @default(LEARNERS)
+  purpose String @default("UNRESOLVED")
   createdAt DateTime @default(now())
   approvedBy String?
   approvedAt DateTime?

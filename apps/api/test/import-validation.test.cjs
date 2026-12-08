@@ -1,0 +1,10 @@
+const test=require('node:test');const assert=require('node:assert/strict');
+const {validatePayload,canonical,dimensions}=require('../dist/domain/import-validation');
+test('invalid attendance quarantined',()=>assert.ok(validatePayload('ATTENDANCE',{gradeCode:'G1',attendedDays:101,expectedDays:100}).length));
+test('unknown fields rejected',()=>assert.ok(validatePayload('ENROLMENT',{level:'PRIMARY',gradeCode:'G1',sexCode:'M',count:10,studentName:'test'}).includes('UNKNOWN_FIELD')));
+test('workforce surplus valid',()=>assert.deepEqual(validatePayload('WORKFORCE',{staffCategory:'GENERAL',measureUnit:'HEADCOUNT',deployed:12,required:10}),[]));
+test('canonical JSON is key-order independent',()=>assert.equal(canonical({b:1,a:2}),canonical({a:2,b:1})));
+test('fact dimensions exclude measurements',()=>assert.deepEqual(dimensions('ATTENDANCE',{gradeCode:'G1',attendedDays:9,expectedDays:10}),{gradeCode:'G1'}));
+test('zero count valid',()=>assert.deepEqual(validatePayload('ENROLMENT',{level:'PRIMARY',gradeCode:'G1',sexCode:'F',count:0}),[]));
+test('negative infrastructure count invalid',()=>assert.ok(validatePayload('FACILITY',{category:'CLASSROOM',total:-1,usable:0}).length));
+test('bounded ICT inventory',()=>assert.ok(validatePayload('ICT_ASSET',{assetCategory:'DLP',inventory:10,operational:8,faulty:3}).length));

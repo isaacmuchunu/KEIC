@@ -4,7 +4,9 @@ import {AuthGuard,AccessService} from './auth';
 import {IdentityController} from './identity';
 import {IntelligenceController} from './intelligence';
 import {RegistryController} from './registry';
+import {AcademicController,SourceController} from './reference';
+import {IngestionController,IngestionService} from './ingestion';
 @Controller('health')
 class HealthController {@Get() health(){return {status:'ok'};}}
-@Module({controllers:[HealthController,IdentityController,RegistryController,IntelligenceController],providers:[PrismaService,AuthGuard,AccessService]})
+@Module({controllers:[HealthController,IdentityController,RegistryController,IntelligenceController,AcademicController,SourceController,IngestionController],providers:[PrismaService,AuthGuard,AccessService,IngestionService]})
 export class AppModule {}

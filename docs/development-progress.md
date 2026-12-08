@@ -8,10 +8,14 @@ Living engineering record. Do not store chat secrets or actual source data here.
 - b7546b7: E02-A role assignments, geographic history, institution levels, academic reference, SQL constraints and read-only capability probe. Unverified.
 - 8293e46: E02-B: source contracts, import and quarantine, corrections, versioned typed education facts, publication and analytical lineage. Fix missing Principal inverse role assignment relation from E02-A. Added SQL check proposals and static contract tests. No database migration applied in this increment.
 
-- E02-C: versioned rules/evaluations, deduplicated risk cases, intervention proposals/decisions/tasks/evidence, outcome verification, notifications/outbox and pure workflow transition policies; schema and SQL constraints authored, not executed.
+- 0797fe4: E02-C: versioned rules/evaluations, deduplicated risk cases, intervention proposals/decisions/tasks/evidence, outcome verification, notifications/outbox and pure workflow transition policies; schema and SQL constraints authored, not executed.
+
+- ca1dd29: E02-D disposable PostgreSQL CI, candidate migration generator, synthetic county/grade registry and workflow tests. Execution not confirmed.
+- f25a873: E03/E04 issuer-aware authentication, full assignment lookup, current scheme-based registry reads and legacy intelligence disabled. Delegation, historical policy, registry mutations and RLS pending.
+- E05/E06: academic and source catalogue reads, domain-specific source gating, bounded synthetic JSON ingestion, idempotency, typed validation and quarantine issues. No publication, CSV upload or live source integration yet.
 
 ## Next
-E02-D: Prisma validation, migration generation/replay, synthetic seeds and database integrity tests. Confirm hosted PostgreSQL capabilities before using the test instance. E03 replaces legacy auth with complete assignment-based policy, including issuer and institution scopes. Do not use legacy grants for actual users.
+Resolve CI validation/build/migration issues, complete E02-D negative tests and synthetic fixtures, then close remaining E03–E06 gaps before E07 correction and publication services. No real records or legacy grants.
 
 ## Verification and blockers
 A test connection was supplied in chat and has not been used; it is deliberately not stored here. Hosted DB capability, Prisma validation, TypeScript build, migrations and live integration remain unverified unless separately recorded with actual test evidence. Rotate shared credentials before non-test use. No production data until source agreements, approved thresholds, education jurisdiction register, OIDC/MFA, DPIA, disclosure controls and security acceptance.
