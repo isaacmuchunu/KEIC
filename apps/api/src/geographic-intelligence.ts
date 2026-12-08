@@ -7,7 +7,7 @@ import {AuthGuard,ActorRequest} from './auth';
 import {PrismaService} from './prisma.service';
 import {calculate,metric,validateFilters,Filters} from './domain/analytics';
 import {factInclude,toFact} from './intelligence';
-import {partition,topology,summarize,polygonGeometry} from './domain/geographic';
+import {partition,topology,summarize,polygonGeometry,mapLegend} from './domain/geographic';
 export class GeographicQuery{
  @IsUUID() rootId:string;
  @IsUUID() periodId:string;
@@ -80,6 +80,7 @@ export class GeographicIntelligenceService{
     eligibleIds=[...new Set(offered.map(x=>x.institutionId))];
    }
    const eligible=new Set(eligibleIds);
+   const basis=level?'STABLE_OFFERED_LEVEL_NOT_METRIC_CELL_COMPLETENESS':'REGISTERED_INSTITUTIONS_NOT_METRIC_CELL_COMPLETENESS';
    const facts=entries.filter(e=>eligible.has(e.fact.institutionId)).map(e=>toFact(e.fact));
    const bySchool=new Map<string,typeof facts>();
    for(const f of facts){const list=bySchool.get(f.institutionId)??[];list.push(f);bySchool.set(f.institutionId,list);}
@@ -90,7 +91,7 @@ export class GeographicIntelligenceService{
    const features:unknown[]=[],items=[];
    for(const g of groups){
     const schoolIds=(partitions?partitions.groups.get(g.id)??[]:[g.id]).filter(id=>eligible.has(id));
-    const stats=summarize(m,schoolIds.flatMap(id=>bySchool.get(id)??[]),schoolIds,filters);
+    const stats=summarize(m,schoolIds.flatMap(id=>bySchool.get(id)??[]),schoolIds,filters,basis);
     const candidates=geometries.filter(x=>x.jurisdictionId===g.id);
     const boundary=candidates.length===1?candidates[0]:null;
     const geom=boundary?polygonGeometry(boundary.geojson):null;
@@ -99,9 +100,9 @@ export class GeographicIntelligenceService{
     items.push(item);
     if(geom)features.push({type:'Feature',id:g.id,geometry:geom,properties:{id:g.id,code:g.code,name:g.name,geometryStatus,geometryVersion:boundary!.version,proxy:boundary!.proxy,value:stats.value,status:stats.status,coveragePercent:stats.coveragePercent}});
    }
-   const total=summarize(m,facts,eligibleIds,filters);
+   const total=summarize(m,facts,eligibleIds,filters,basis);
    await tx.auditEvent.create({data:{actor,action:'indicator.geographic.read',target:root.id,detail:{metric:m.code,domain:q.domain,purpose:q.purpose,publicationVersion:q.publicationVersion,groupBy:q.groupBy}}});
-   return {root,groupBy:q.groupBy,periodId:period.id,publicationVersion:publication.version,metric:m.code,metricVersion:m.version,dimensions:filters,synthetic:true,definitionStatus:'DRAFT_SYNTHETIC',authorityScheme:'DEMO',eligibility:{basis:level?'STABLE_OFFERED_LEVEL':'REGISTERED_INSTITUTIONS',level:level??null,registeredInstitutionCount:ids.length,eligibleInstitutionCount:eligibleIds.length},total,items,unmappedInstitutionCount:partitions?.unmapped.length??0,geometry:{type:'FeatureCollection',features},geometryCoverage:{expected:q.groupBy==='INSTITUTION'?0:groups.length,available:features.length,missingOrInvalid:q.groupBy==='INSTITUTION'?0:groups.length-features.length},disclaimer:'Register denominator; metric-specific eligibility, disclosure and historical approval pending. Geometry never confers authority.'};
+   return {root,groupBy:q.groupBy,periodId:period.id,publicationVersion:publication.version,metric:m.code,metricVersion:m.version,dimensions:filters,synthetic:true,definitionStatus:'DRAFT_SYNTHETIC',authorityScheme:'DEMO',eligibility:{basis:level?'STABLE_OFFERED_LEVEL':'REGISTERED_INSTITUTIONS',level:level??null,registeredInstitutionCount:ids.length,eligibleInstitutionCount:eligibleIds.length},total,items,legend:mapLegend(items,total.unit),unmappedInstitutionCount:partitions?.unmapped.length??0,geometry:{type:'FeatureCollection',features},geometryCoverage:{expected:q.groupBy==='INSTITUTION'?0:groups.length,available:features.length,missingOrInvalid:q.groupBy==='INSTITUTION'?0:groups.length-features.length},disclaimer:'Draft register or offered-level denominator; approved metric eligibility, disclosure and historical approval pending. Geometry never confers authority.'};
   };
   return existingTx?work(existingTx):this.db.$transaction(work,{isolationLevel:'RepeatableRead',timeout:30000});
  }

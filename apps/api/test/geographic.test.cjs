@@ -16,3 +16,5 @@ test('geometry structural validation does not manufacture polygons',()=>{
  const p={type:'Polygon',coordinates:[[[36,0],[37,0],[37,1],[36,0]]]};
  assert.deepEqual(polygonGeometry(p),p);assert.equal(polygonGeometry(null),null);assert.equal(polygonGeometry({type:'Polygon',coordinates:[[[36,0],[37,0],[37,1],[36,1]]]}),null);assert.equal(polygonGeometry({type:'Polygon',coordinates:[[[190,0],[37,0],[37,1],[190,0]]]}),null);
 });
+
+test('legend is descriptive, deduplicates breaks, and keeps null distinct from zero',()=>{const {mapLegend}=require('../dist/domain/geographic');const r=mapLegend([{statistics:{value:'0',status:'AVAILABLE'}},{statistics:{value:'10',status:'PARTIAL'}},{statistics:{value:null,status:'UNAVAILABLE'}}],'learners');assert.deepEqual(r.breaks,['0.000000','10.000000']);assert.equal(r.missingCount,1);assert.equal(r.partialCount,1);assert.equal(r.classification,'NOT_APPROVED_RISK_THRESHOLDS');});

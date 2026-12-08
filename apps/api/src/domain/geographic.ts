@@ -1,3 +1,4 @@
+import {Prisma} from '@prisma/client';
 import {AnalyticalFact,Filters,MetricSpec,calculate} from './analytics';
 export type Link={parentId:string;childId:string};
 export type Member={institutionId:string;jurisdictionId:string};
@@ -24,10 +25,10 @@ export function partition(root:string,groupIds:readonly string[],links:readonly 
  }
  return {groups,unmapped,expectedIds:[...seen].sort()};
 }
-export function summarize(m:MetricSpec,facts:readonly AnalyticalFact[],expectedIds:readonly string[],filters:Filters){
+export function summarize(m:MetricSpec,facts:readonly AnalyticalFact[],expectedIds:readonly string[],filters:Filters,basis='REGISTERED_INSTITUTIONS_NOT_METRIC_CELL_COMPLETENESS'){
  const {factIds,...rest}=calculate(m,facts,expectedIds,filters,{minimumCoverage:0,minimumCohort:null});
  // Lineage references are not disclosed through geographic aggregates.
- return {...rest,evidenceFactCount:factIds.length,denominatorBasis:'REGISTERED_INSTITUTIONS_NOT_METRIC_CELL_COMPLETENESS'};
+ return {...rest,evidenceFactCount:factIds.length,denominatorBasis:basis};
 }
 type Point=number[];
 function ring(v:unknown):boolean{
@@ -45,4 +46,12 @@ export function polygonGeometry(input:unknown):{type:'Polygon'|'MultiPolygon';co
  if(v.type==='Polygon'&&polygon(v.coordinates))return {type:'Polygon',coordinates:v.coordinates};
  if(v.type==='MultiPolygon'&&Array.isArray(v.coordinates)&&v.coordinates.length>0&&v.coordinates.every(polygon))return {type:'MultiPolygon',coordinates:v.coordinates};
  return null;
+}
+
+/** Descriptive quantile breaks, not official risk thresholds. Null is a separate class. */
+export function mapLegend(rows:readonly {statistics:{value:string|null;status:string}}[],unit:string){
+ const values=rows.filter(r=>r.statistics.value!==null&&['AVAILABLE','PARTIAL'].includes(r.statistics.status)).map(r=>new Prisma.Decimal(r.statistics.value!)).sort((a,b)=>a.cmp(b));
+ const breaks:string[]=[];
+ if(values.length){for(let i=0;i<=5;i++){const v=values[Math.floor((values.length-1)*i/5)].toFixed(6);if(breaks.at(-1)!==v)breaks.push(v);}}
+ return {method:'DESCRIPTIVE_QUANTILE',unit,breaks,observations:values.length,missingCount:rows.length-values.length,partialCount:rows.filter(r=>r.statistics.status==='PARTIAL').length,classification:'NOT_APPROVED_RISK_THRESHOLDS',missingClass:'NO_DATA'};
 }
