@@ -2,7 +2,7 @@ import {Module,Controller,Get} from '@nestjs/common';
 import {PrismaService} from './prisma.service';
 import {AuthGuard,AccessService} from './auth';
 import {IdentityController} from './identity';
-import {IntelligenceController} from './intelligence';
+import {IntelligenceController,IntelligenceService} from './intelligence';
 import {RegistryController} from './registry';
 import {AcademicController,SourceController} from './reference';
 import {IngestionController,IngestionService} from './ingestion';
@@ -10,5 +10,5 @@ import {PublicationController,PublicationService} from './publication';
 import {AdminController} from './admin';
 @Controller('health')
 class HealthController {@Get() health(){return {status:'ok'};}}
-@Module({controllers:[HealthController,IdentityController,RegistryController,IntelligenceController,AcademicController,SourceController,IngestionController,AdminController,PublicationController],providers:[PrismaService,AuthGuard,AccessService,IngestionService,PublicationService]})
+@Module({controllers:[HealthController,IdentityController,RegistryController,IntelligenceController,AcademicController,SourceController,IngestionController,AdminController,PublicationController],providers:[PrismaService,AuthGuard,AccessService,IngestionService,PublicationService,IntelligenceService]})
 export class AppModule {}

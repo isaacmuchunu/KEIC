@@ -28,3 +28,6 @@ A test connection was supplied in chat and has not been used; it is deliberately
 
 ## E07 synthetic implementation
 Baseline 0e7729a CI 48119872016 passed. 99c871d adds independent approval, correction requests, typed fact revisions, atomic publication manifests, audit and outbox. Follow-up adds immutability/history triggers and disposable integration coverage. E07 remains incomplete pending CI and production-grade scoped steward/runtime policy, migration approval, concurrency testing, and governance. See api/e07-publication.md.
+
+## E08 A–F
+E07 378fe51 CI 48121001295 passed. Added deterministic decimal analytical kernel, 15 draft metric strategies, scoped synthetic institutional evaluation endpoint and unit tests. See algorithms/e08-kernel.md. E08-G/H and production gates remain open; new CI not yet verified.
