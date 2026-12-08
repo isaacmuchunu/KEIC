@@ -32,6 +32,9 @@ class Revision extends RiskScope{
  @IsInt() @Min(1) @Max(87600) maxAgeHours:number;
  @IsEnum(RiskSeverity) severity:RiskSeverity;
 }
+class RuleQuery extends RiskScope{
+ @IsOptional() @IsUUID() ruleId?:string;
+}
 class Evaluate extends RiskScope{@IsUUID() indicatorId:string;}
 @Injectable()
 export class RiskService{
@@ -52,6 +55,18 @@ export class RiskService{
   if(!r||!r.rule.code.startsWith('DEMO-RISK-')||r.rule.scopeKey!=='INSTITUTION:'+q.institutionId||r.rule.purpose!==q.purpose||r.rule.domain!==q.domain||r.definition.domain!==q.domain)throw new NotFoundException();
   return r;
  }
+ async list(actor:string,q:RuleQuery){return this.run(actor,async tx=>{
+  await this.authorise(tx,actor,q,'risk:rule:read');
+  const items=await tx.riskRule.findMany({where:{id:q.ruleId,domain:q.domain,purpose:q.purpose,scopeKey:'INSTITUTION:'+q.institutionId,code:{startsWith:'DEMO-RISK-'}},include:{versions:{orderBy:{version:'desc'},take:20}},orderBy:{id:'asc'},take:101});
+  return {items:items.slice(0,100),truncated:items.length>100,synthetic:true};
+ });}
+ async quality(actor:string,q:RiskScope){return this.run(actor,async tx=>{
+  await this.authorise(tx,actor,q,'risk:case:read');
+  const latest=await tx.dataPublication.findFirst({where:{synthetic:true},orderBy:{version:'desc'}});
+  const issues=latest?await tx.riskEvaluation.findMany({where:{result:{in:['INSUFFICIENT_DATA','SUPPRESSED']},ruleVersion:{rule:{domain:q.domain,purpose:q.purpose,scopeKey:'INSTITUTION:'+q.institutionId,code:{startsWith:'DEMO-RISK-'}}},indicator:{publicationId:latest.id,institutionId:q.institutionId,purpose:q.purpose}},select:{id:true,result:true,explanation:true,evaluatedAt:true,ruleVersionId:true,indicatorId:true},orderBy:{evaluatedAt:'desc'},take:101}):[];
+  await tx.auditEvent.create({data:{actor,action:'risk.quality.read',target:q.institutionId,detail:{purpose:q.purpose,domain:q.domain,count:Math.min(issues.length,100)}}});
+  return {items:issues.slice(0,100),truncated:issues.length>100,publicationVersion:latest?.version??null,synthetic:true,classification:'DATA_QUALITY_NOT_SUBSTANTIVE_RISK'};
+ });}
  async draft(actor:string,q:Draft){return this.run(actor,async tx=>{
   await this.authorise(tx,actor,q,'risk:rule:draft');
   const d=await tx.indicatorDefinition.findUnique({where:{id:q.definitionId}});
@@ -94,6 +109,8 @@ export class RiskService{
   const prior=await tx.riskRuleVersion.findFirst({where:{ruleId:r.ruleId,state:'APPROVED'}});
   if(prior){if(prior.version>=r.version||now<=prior.effectiveFrom)throw new ConflictException('Invalid successor approval');await tx.riskRuleVersion.update({where:{id:prior.id},data:{state:'RETIRED',effectiveUntil:now}});}
   const updated=await tx.riskRuleVersion.update({where:{id},data:{state:'APPROVED',approvedBy:actor,approvedAt:now,effectiveFrom:now,approvalRationale:q.rationale}});
+  const latest=await tx.dataPublication.findFirst({where:{synthetic:true},orderBy:{version:'desc'}});
+  if(latest)await tx.outboxEvent.create({data:{eventType:'risk.snapshots.ready',aggregateType:'RiskRuleVersion',aggregateId:id,aggregateVersion:r.version,payload:{publicationId:latest.id,publicationVersion:latest.version,synthetic:true}}});
   await tx.auditEvent.create({data:{actor,action:'risk.rule.approved',target:id,detail:{rationale:q.rationale,synthetic:true}}});return {id,state:updated.state,synthetic:true};
  });}
  async evaluate(actor:string,id:string,q:Evaluate,existingTx?:Prisma.TransactionClient){const work=async(tx:Prisma.TransactionClient)=>{
@@ -145,6 +162,8 @@ export class RiskService{
 @Controller('risk')
 export class RiskController{
  constructor(private service:RiskService){}
+ @Get('rules') list(@Req() r:ActorRequest,@Query() q:RuleQuery){return this.service.list(r.actor,q);}
+ @Get('quality') quality(@Req() r:ActorRequest,@Query() q:RiskScope){return this.service.quality(r.actor,q);}
  @Post('rules') draft(@Req() r:ActorRequest,@Body() q:Draft){return this.service.draft(r.actor,q);}
  @Post('rules/:id/revise') revise(@Req() r:ActorRequest,@Param('id',ParseUUIDPipe) id:string,@Body() q:Revision){return this.service.revise(r.actor,id,q);}
  @Post('rules/:id/retire') retire(@Req() r:ActorRequest,@Param('id',ParseUUIDPipe) id:string,@Body() q:Decision){return this.service.retire(r.actor,id,q);}
