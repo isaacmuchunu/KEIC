@@ -59,3 +59,5 @@ E10 full operations baseline a299142 CI 48136978921 passed. Independent evaluati
 E10 final 277f700 CI 48137531400 passed. Synthetic intervention recommendation, versioned proposal, review, technical/financial approval and authority/cost checks committed. See api/e11-interventions.md. Task execution/outcomes and integration verification pending.
 
 E11 proposal integration 7191efb CI 48140015275 passed; execution b0e83ce CI 48140265547 passed. f506d1b adds independent outcome verification/rework. Follow-up adds post-completion published evidence fixture and institutional dashboard. Final CI pending. Actual evidence bytes, geographic workflow permissions and production gates remain open.
+
+E11 outcome code/regression f506d1b CI 48140633668 passed. E11 post-completion test and scoped geographic summary committed; final CI pending. See api/e11-completion.md for acceptance and gates.

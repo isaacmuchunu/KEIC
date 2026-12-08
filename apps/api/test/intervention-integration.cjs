@@ -2,6 +2,7 @@ const test=require('node:test');const assert=require('node:assert/strict');const
 const {RiskService}=require('../dist/risk');const {RiskCaseService}=require('../dist/risk-cases');const {InterventionService}=require('../dist/interventions');
 const {InterventionExecutionService}=require('../dist/intervention-execution');
 const {InterventionOutcomeService}=require('../dist/intervention-outcomes');const {AccessService}=require('../dist/auth');const {IngestionService}=require('../dist/ingestion');const {PublicationService}=require('../dist/publication');const {OutboxWorker}=require('../dist/worker/outbox');const {materialise}=require('../dist/worker/materialise');
+const {InterventionGeographyService}=require('../dist/intervention-geography');
 const db=new PrismaClient();
 test('E11 evidence-bound proposal, revision, distinct approvals and monetary authority',async()=>{
  assert.equal(process.env.KEIC_DISPOSABLE_DB,'YES');
@@ -99,5 +100,18 @@ test('E11 evidence-bound proposal, revision, distinct approvals and monetary aut
  await assert.rejects(()=>exec.task(author.id,i.id,task.id,{...common,expectedVersion:17,taskVersion:reopened.version+1,action:'complete'}),e=>e.getStatus()===409);
  assert.equal((await outcomes.read(author.id,i.id,scope)).items.length,1);
  const dashboard=await service.dashboard(author.id,scope);assert.equal(dashboard.total,1);assert.equal(dashboard.states.IN_PROGRESS,1);assert.equal(dashboard.estimatedApprovedCost,'800.00');assert.equal(dashboard.acceptedCurrentOutcomes,0);
+ const national=await db.principal.findUniqueOrThrow({where:{subject:'demo-e09-national'}});
+ const local=await db.principal.findUniqueOrThrow({where:{subject:'demo-e09-county'}});
+ const nationalAssignment=await db.roleAssignment.findFirstOrThrow({where:{principalId:national.id,jurisdictionId:{not:null}}});
+ const geoPermission=await db.permission.create({data:{code:'intervention:geographic:read',description:'Synthetic intervention geographic read'}});
+ await db.rolePermission.create({data:{roleId:nationalAssignment.roleId,permissionId:geoPermission.id}});
+ const root=await db.jurisdiction.findUniqueOrThrow({where:{code:'DEMO-KE'}});
+ const geography=new InterventionGeographyService(risk),gq={rootId:root.id,periodId:c.periodId,domain:'WORKFORCE',purpose:'DEMO',groupBy:'COUNTY'};
+ await assert.rejects(()=>geography.read(author.id,gq),e=>e.getStatus()===404);
+ await assert.rejects(()=>geography.read(local.id,gq),e=>e.getStatus()===404);
+ // The anomaly fixture adds a school with stable membership from 2020; all schools remain in DEMO.
+ const report=await geography.read(national.id,gq);
+ assert.equal(report.items.length,47);assert.equal(report.total.total,1);assert.equal(report.total.estimatedApprovedCost,'800.00');
+ assert.equal(report.items.filter(x=>x.statistics.total===1).length,1);
  }finally{await db.$disconnect();}
 });
