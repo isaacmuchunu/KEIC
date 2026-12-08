@@ -1,46 +1,59 @@
 import { Injectable, CanActivate, ExecutionContext, UnauthorizedException, ForbiddenException } from '@nestjs/common';
 import { createRemoteJWKSet, jwtVerify } from 'jose';
-import { Domain } from '@prisma/client';
+import { Domain, Sensitivity } from '@prisma/client';
 import { PrismaService } from './prisma.service';
+export type ActorRequest={actor:string};
 @Injectable()
 export class AuthGuard implements CanActivate {
-  private keys?: ReturnType<typeof createRemoteJWKSet>;
-  constructor(private db: PrismaService) {}
-  async canActivate(ctx: ExecutionContext) {
-    const req=ctx.switchToHttp().getRequest();
-    const header=req.headers.authorization;
-    if(typeof header!=='string'||!header.startsWith('Bearer ')||!process.env.OIDC_ISSUER||!process.env.OIDC_AUDIENCE||!process.env.OIDC_JWKS_URL) throw new UnauthorizedException();
-    let sub: string | undefined;
-    try {
-      this.keys ??= createRemoteJWKSet(new URL(process.env.OIDC_JWKS_URL));
-      const {payload}=await jwtVerify(header.slice(7),this.keys,{issuer:process.env.OIDC_ISSUER,audience:process.env.OIDC_AUDIENCE,algorithms:['RS256','ES256'],requiredClaims:['sub','exp']});
-      sub=payload.sub;
-    } catch { throw new UnauthorizedException(); }
-    const principal=await this.db.principal.findUnique({where:{subject:sub}});
-    if(!principal?.active) throw new ForbiddenException();
-    req.actor=principal.id;
-    return true;
-  }
+ private keys?: ReturnType<typeof createRemoteJWKSet>;
+ constructor(private db:PrismaService){}
+ async canActivate(ctx:ExecutionContext){
+  const req=ctx.switchToHttp().getRequest();
+  const h=req.headers.authorization, issuer=process.env.OIDC_ISSUER,audience=process.env.OIDC_AUDIENCE,jwks=process.env.OIDC_JWKS_URL;
+  if(typeof h!=='string'||!h.startsWith('Bearer ')||!issuer||!audience||!jwks)throw new UnauthorizedException();
+  let subject:string;
+  try{
+   this.keys??=createRemoteJWKSet(new URL(jwks));
+   const {payload}=await jwtVerify(h.slice(7),this.keys,{issuer,audience,algorithms:['RS256','ES256'],requiredClaims:['sub','exp']});
+   if(!payload.sub)throw Error();
+   // Fail closed for privileged operations until approved IdP MFA claim contract exists.
+   if(process.env.OIDC_REQUIRE_MFA==='true'&&(!Array.isArray(payload.amr)||!payload.amr.includes('mfa')))throw Error();
+   subject=payload.sub;
+  }catch{throw new UnauthorizedException();}
+  const principal=await this.db.principal.findUnique({where:{issuer_subject:{issuer,subject}}});
+  if(!principal?.active)throw new ForbiddenException();
+  req.actor=principal.id;return true;
+ }
 }
+const active=(at:Date)=>({validFrom:{lte:at},OR:[{validUntil:null},{validUntil:{gt:at}}]});
 @Injectable()
 export class AccessService {
-  constructor(private db: PrismaService){}
-  async descendants(root:string):Promise<string[]> {
-    const all=await this.db.jurisdiction.findMany({select:{id:true,parentId:true}});
-    const seen=new Set<string>(), queue=[root];
-    while(queue.length){const id=queue.pop()!;if(seen.has(id))continue;seen.add(id);for(const x of all)if(x.parentId===id)queue.push(x.id);}
-    return [...seen];
+ constructor(private db:PrismaService){}
+ async descendants(root:string,scheme:string,at:Date):Promise<string[]>{
+  const links=await this.db.jurisdictionRelationship.findMany({where:{authorityScheme:scheme,...active(at)},select:{parentId:true,childId:true}});
+  const seen=new Set<string>(),queue=[root];
+  while(queue.length){const id=queue.pop()!;if(seen.has(id))continue;seen.add(id);for(const link of links)if(link.parentId===id)queue.push(link.childId);}
+  return [...seen];
+ }
+ async resolve(actor:string,domain:Domain,permission:string,purpose:string,sensitivity:Sensitivity=Sensitivity.INTERNAL){
+  const now=new Date();
+  const assignments=await this.db.roleAssignment.findMany({where:{principalId:actor,principal:{active:true},revokedAt:null,...active(now),role:{permissions:{some:{permission:{code:permission}}}},entitlements:{some:{domain,purpose,sensitivity}}},include:{organisation:true,role:true,receivedDelegations:true}});
+  const jurisdictions=new Set<string>(),institutions=new Set<string>();
+  const scopes:{scheme:string;ids:string[]}[]=[];
+  for(const a of assignments){
+   if(a.role.organisationId!==a.organisationId)continue;
+   // Delegation is deliberately disabled until scope-subset and revocation logic is implemented.
+   if(a.receivedDelegations.length)continue;
+   if(a.organisation.code==='TSC'&&domain!==Domain.WORKFORCE)continue;
+   if(a.institutionId&&!a.jurisdictionId){institutions.add(a.institutionId);continue;}
+   if(!a.jurisdictionId||a.institutionId)continue;
+   const ids=await this.descendants(a.jurisdictionId,a.authorityScheme,now);
+   scopes.push({scheme:a.authorityScheme,ids});ids.forEach(id=>jurisdictions.add(id));
+   const members=await this.db.institutionJurisdictionMembership.findMany({where:{authorityScheme:a.authorityScheme,jurisdictionId:{in:ids},...active(now)},select:{institutionId:true}});
+   members.forEach(m=>institutions.add(m.institutionId));
   }
-  async scope(actor:string, domain:Domain, permission:string, purpose:string){
-    const now=new Date();
-    const grants=await this.db.grant.findMany({where:{principalId:actor,domain,permission,purpose,validFrom:{lte:now},OR:[{validUntil:null},{validUntil:{gt:now}}]},include:{organisation:true}});
-    const ids=new Set<string>();
-    for(const g of grants){
-      // TSC is restricted to its workforce mandate even if a grant is misconfigured.
-      if(g.organisation.code==='TSC'&&domain!==Domain.WORKFORCE)continue;
-      for(const id of await this.descendants(g.jurisdictionId))ids.add(id);
-    }
-    if(!ids.size)throw new ForbiddenException();
-    return [...ids];
-  }
+  if(!jurisdictions.size&&!institutions.size)throw new ForbiddenException();
+  return {jurisdictionIds:[...jurisdictions],institutionIds:[...institutions],scopes};
+ }
+ async audit(actor:string,action:string,target:string,detail:Record<string,string>){await this.db.auditEvent.create({data:{actor,action,target,detail}});}
 }
