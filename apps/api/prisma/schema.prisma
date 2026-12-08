@@ -1,0 +1,144 @@
+generator client {
+  provider = "prisma-client-js"
+}
+datasource db {
+  provider = "postgresql"
+  url = env("DATABASE_URL")
+}
+enum Tier {
+  NATIONAL
+  REGION
+  COUNTY
+  SUBCOUNTY
+  INSTITUTION
+}
+enum Domain {
+  WORKFORCE
+  LEARNERS
+  LEARNING
+  INFRASTRUCTURE
+  ICT
+}
+enum Level {
+  PRE_PRIMARY
+  PRIMARY
+  JUNIOR
+  SENIOR
+}
+enum Quality {
+  DRAFT
+  VALIDATED
+  QUARANTINED
+}
+enum CaseState {
+  OPEN
+  REVIEWED
+  PROPOSED
+  APPROVED
+  IMPLEMENTED
+  VERIFIED
+  REJECTED
+}
+model Organisation {
+  id String @id @default(uuid())
+  code String @unique
+  name String
+  grants Grant[]
+}
+model Jurisdiction {
+  id String @id @default(uuid())
+  code String @unique
+  name String
+  tier Tier
+  parentId String?
+  parent Jurisdiction? @relation("Hierarchy", fields:[parentId], references:[id])
+  children Jurisdiction[] @relation("Hierarchy")
+  geometry Json?
+  geometrySource String?
+  geometryVerified Boolean @default(false)
+  institutions Institution[]
+  grants Grant[]
+}
+model Institution {
+  id String @id @default(uuid())
+  code String @unique
+  name String
+  jurisdictionId String
+  jurisdiction Jurisdiction @relation(fields:[jurisdictionId], references:[id])
+  level Level
+  indicators Indicator[]
+  @@index([jurisdictionId])
+}
+model Principal {
+  id String @id @default(uuid())
+  subject String @unique
+  active Boolean @default(true)
+  grants Grant[]
+}
+model Grant {
+  id String @id @default(uuid())
+  principalId String
+  principal Principal @relation(fields:[principalId], references:[id])
+  organisationId String
+  organisation Organisation @relation(fields:[organisationId], references:[id])
+  jurisdictionId String
+  jurisdiction Jurisdiction @relation(fields:[jurisdictionId], references:[id])
+  role String
+  domain Domain
+  permission String
+  purpose String
+  validFrom DateTime
+  validUntil DateTime?
+  @@index([principalId, permission, domain])
+}
+model SourceSnapshot {
+  id String @id @default(uuid())
+  source String
+  externalRef String
+  observedAt DateTime
+  importedAt DateTime @default(now())
+  quality Quality @default(DRAFT)
+  synthetic Boolean @default(true)
+  indicators Indicator[]
+  @@unique([source,externalRef])
+}
+model Indicator {
+  id String @id @default(uuid())
+  institutionId String
+  institution Institution @relation(fields:[institutionId], references:[id])
+  snapshotId String
+  snapshot SourceSnapshot @relation(fields:[snapshotId], references:[id])
+  domain Domain
+  metric String
+  year Int
+  term Int
+  numerator Int
+  denominator Int?
+  quality Quality @default(DRAFT)
+  cases AlertCase[]
+  @@unique([institutionId,domain,metric,year,term,snapshotId])
+  @@index([domain,metric,year,term])
+}
+model AlertCase {
+  id String @id @default(uuid())
+  indicatorId String
+  indicator Indicator @relation(fields:[indicatorId], references:[id])
+  ruleVersion String
+  threshold Float
+  observed Float
+  state CaseState @default(OPEN)
+  owner String?
+  reviewer String?
+  rationale String?
+  updatedAt DateTime @updatedAt
+  @@unique([indicatorId,ruleVersion])
+}
+model AuditEvent {
+  id String @id @default(uuid())
+  actor String
+  action String
+  target String
+  detail Json
+  createdAt DateTime @default(now())
+  @@index([actor,createdAt])
+}
