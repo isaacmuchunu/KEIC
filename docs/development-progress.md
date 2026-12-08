@@ -49,3 +49,6 @@ E09 final 7891a50 passed CI 48127247157. Added synthetic deterministic threshold
 
 ## E10-B/C
 698f53d passed CI 48134764625. Added robust MAD, EWMA, fixed recent-segment shift screening and independently authorised cross-domain corroboration; exact latest publication, matched-term baseline, source support and freshness gates. Exploratory only; no automatic case creation. See algorithms/e10-anomaly.md. New CI pending.
+
+## E10 completion candidate
+Anomaly baseline b2c6dcd CI 48135635519 passed; case/rule lifecycle 52aa7ea CI 48136188037 passed. 8b47668 and aa02bb9 add worker and geographic queue, exact-manifest fallback, rule activation and quality queue. CI 48136471841 failed duplicate schema back-reference, corrected. Full lifecycle integration suite authored. No real-data operational acceptance, official rule thresholds or anomaly calibration. See api/e10-case-management.md, api/e10-worker-priority.md.

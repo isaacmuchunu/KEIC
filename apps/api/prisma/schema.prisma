@@ -68,7 +68,6 @@ model Jurisdiction {
   crosswalks JurisdictionCrosswalk[]
   indicatorSnapshots AnalyticalSnapshot[]
   riskCases RiskCase[]
-  riskCases RiskCase[]
 }
 model Institution {
   id String @id @default(uuid())
