@@ -1,5 +1,6 @@
 const test=require('node:test');const assert=require('node:assert/strict');
 const {PrismaClient}=require('@prisma/client');const {RiskService}=require('../dist/risk');const {RiskCaseService}=require('../dist/risk-cases');const {RiskPriorityService}=require('../dist/risk-priority');const {riskWorker,RISK_HANDLER}=require('../dist/worker/risk-worker');const {DashboardService}=require('../dist/dashboard');const {GeographicIntelligenceService}=require('../dist/geographic-intelligence');
+const {RiskFeedbackService}=require('../dist/risk-feedback');
 const db=new PrismaClient();
 test('E10 lifecycle: revision, queue, worker, assignment, independent verification and closure',async()=>{
  assert.equal(process.env.KEIC_DISPOSABLE_DB,'YES');
@@ -12,7 +13,7 @@ test('E10 lifecycle: revision, queue, worker, assignment, independent verificati
  const school=await db.institution.findUniqueOrThrow({where:{code:'DEMO-SCHOOL-001'}});
  const other=await db.institution.findUniqueOrThrow({where:{code:'DEMO-SCHOOL-002'}});
  const a=await db.roleAssignment.findFirstOrThrow({where:{principalId:author.id,institutionId:school.id}}),r=await db.roleAssignment.findFirstOrThrow({where:{principalId:reviewer.id,institutionId:school.id}}),n=await db.roleAssignment.findFirstOrThrow({where:{principalId:national.id}});
- for(const code of ['risk:case:read','risk:case:work','risk:case:assign','risk:case:verify','risk:rule:read','risk:case:geographic:read']){
+ for(const code of ['risk:case:read','risk:case:work','risk:case:assign','risk:case:verify','risk:rule:read','risk:feedback:review','risk:feedback:read','risk:case:geographic:read']){
   const p=await db.permission.upsert({where:{code},create:{code,description:code},update:{}});
   for(const roleId of code==='risk:case:geographic:read'?[n.roleId]:[a.roleId,r.roleId])await db.rolePermission.upsert({where:{roleId_permissionId:{roleId,permissionId:p.id}},create:{roleId,permissionId:p.id},update:{}});
  }
@@ -56,6 +57,15 @@ test('E10 lifecycle: revision, queue, worker, assignment, independent verificati
  for(let i=0;i<30;i++){const result=await worker.once();if(result==='IDLE')break;assert.equal(result,'DELIVERED');processed++;}
  assert.ok(processed>0);
  const clear=await db.riskEvaluation.findFirstOrThrow({where:{ruleVersionId:next.id,result:'CLEAR'}});
+ const feedback=new RiskFeedbackService(risk);
+ const review={...scope,label:'CONDITION_PRESENT',rationale:'Synthetic independent adjudication',evidenceRef:'fixture-evidence'};
+ await assert.rejects(()=>feedback.review(author.id,c.evaluations[0].id,review),e=>e.getStatus()===403);
+ const labelled=await feedback.review(reviewer.id,c.evaluations[0].id,review);
+ await assert.rejects(()=>feedback.review(reviewer.id,c.evaluations[0].id,review),e=>e.getStatus()===409);
+ await assert.rejects(()=>db.riskEvaluationFeedback.update({where:{id:labelled.id},data:{label:'CONDITION_ABSENT'}}));
+ await feedback.review(reviewer.id,clear.id,{...review,label:'CONDITION_ABSENT'});
+ const scores=await feedback.metrics(author.id,scope);
+ assert.equal(scores.truePositive,1);assert.equal(scores.trueNegative,1);assert.equal(scores.reviewed,2);assert.equal(scores.precision,1);assert.equal(scores.recall,1);
  assert.equal(clear.caseId,null);assert.equal(await db.riskCase.count(),1);
  assert.ok(await db.eventReceipt.count({where:{handler:RISK_HANDLER}})>0);
  assert.equal((await action(reviewer.id,6,'resolve',{evidenceId:clear.id})).state,'RESOLVED');

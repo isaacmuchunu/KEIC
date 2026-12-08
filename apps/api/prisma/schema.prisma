@@ -99,6 +99,7 @@ model Principal {
   assignmentsReceived InterventionTask[]
   verifications OutcomeVerification[]
   notifications NotificationRecord[]
+  riskFeedback RiskEvaluationFeedback[]
   @@unique([issuer, subject])
 }
 model Grant {
@@ -833,6 +834,8 @@ model RiskEvaluation {
   detectionMethod String @default("DETERMINISTIC_THRESHOLD")
   confidenceLabel String?
   evaluatedAt DateTime @default(now())
+  evaluatedBy String @default("UNRESOLVED")
+  feedback RiskEvaluationFeedback?
   caseId String?
   riskCase RiskCase? @relation(fields: [caseId], references: [id], onDelete: Restrict)
   @@unique([ruleVersionId, indicatorId])
@@ -1028,4 +1031,22 @@ model EventReceipt {
   handler String
   processedAt DateTime @default(now())
   @@id([eventId, handler])
+}
+
+enum RiskFeedbackLabel {
+  CONDITION_PRESENT
+  CONDITION_ABSENT
+  INCONCLUSIVE
+}
+model RiskEvaluationFeedback {
+  id String @id @default(uuid())
+  evaluationId String @unique
+  evaluation RiskEvaluation @relation(fields: [evaluationId], references: [id], onDelete: Restrict)
+  reviewerId String
+  reviewer Principal @relation(fields: [reviewerId], references: [id], onDelete: Restrict)
+  label RiskFeedbackLabel
+  rationale String
+  evidenceRef String
+  reviewedAt DateTime @default(now())
+  @@index([reviewerId, reviewedAt])
 }

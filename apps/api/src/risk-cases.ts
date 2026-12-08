@@ -6,7 +6,6 @@ import {Type} from 'class-transformer';
 import {AuthGuard,ActorRequest} from './auth';
 import {RiskService,RiskScope} from './risk';
 import {riskNext,RiskAction} from './domain/workflow';
-import {topology} from './domain/geographic';
 const actions=['acknowledge','review','verify','dismiss','resolve','close','reopen','assign','escalate'] as const;
 type Action=typeof actions[number];
 class Mutation extends RiskScope{
@@ -31,7 +30,7 @@ export class RiskCaseService{
   const now=new Date(),period=await tx.academicPeriod.findUnique({where:{id:c.periodId}});
   if(!period?.code.startsWith('DEMO-'))throw new NotFoundException();
   const memberships=await tx.institutionJurisdictionMembership.findMany({where:{institutionId:q.institutionId,authorityScheme:'DEMO',validFrom:{lte:now},OR:[{validUntil:null},{validUntil:{gt:period.startsAt}}]}});
-  if(memberships.length!==1||memberships[0].jurisdictionId!==c.jurisdictionId||memberships[0].validFrom>period.startsAt||memberships[0].validUntil&&memberships[0].validUntil<=now)throw new NotFoundException();
+  if(memberships.length!==1||memberships[0].jurisdictionId!==c.jurisdictionId||memberships[0].validFrom>period.startsAt||memberships[0].validUntil&&(memberships[0].validUntil<=now||memberships[0].validUntil<period.endsAt))throw new NotFoundException();
   return c;
  }
  async list(actor:string,q:Queue){return this.risk.run(actor,async tx=>{
@@ -71,7 +70,10 @@ export class RiskCaseService{
     if(!q.evidenceId)throw new BadRequestException('Evidence reference required');
     const e=await tx.riskEvaluation.findUnique({where:{id:q.evidenceId},include:{ruleVersion:true,indicator:{include:{publication:true}}}});
     if(!e||e.ruleVersion.ruleId!==c.ruleId||e.indicator.institutionId!==c.institutionId||e.indicator.periodId!==c.periodId||e.indicator.dimensionKey!==c.dimensionKey||e.indicator.purpose!==q.purpose||!e.indicator.publication.synthetic)throw new BadRequestException('Incompatible evidence');
-    if(q.action==='resolve'){const latest=await tx.dataPublication.findFirst({where:{synthetic:true},orderBy:{version:'desc'}});if(e.result!=='CLEAR'||e.indicator.publicationId!==latest?.id||e.ruleVersion.state!=='APPROVED')throw new ConflictException('Latest clear evidence under active rule required');}
+    if(q.action==='resolve'){const latest=await tx.dataPublication.findFirst({where:{synthetic:true},orderBy:{version:'desc'}});if(e.result!=='CLEAR'||e.indicator.publicationId!==latest?.id||e.ruleVersion.state!=='APPROVED')throw new ConflictException('Latest clear evidence under active rule required');
+     const now=new Date();
+     const lineage=await tx.analyticalLineage.findMany({where:{indicatorId:e.indicatorId},include:{fact:{include:{snapshot:{include:{batch:{include:{source:true}}}}}}},take:10001});
+     if(!lineage.length||lineage.length>10000||e.ruleVersion.maxAgeHours===null||lineage.some(l=>{const b=l.fact.snapshot.batch,s=b.source,age=(+now-+l.fact.snapshot.observedAt)/3600000;return !b.synthetic||b.state!=='PUBLISHED'||b.purpose!==q.purpose||!s.code.startsWith('DEMO-')||!s.enabled||s.sensitivity!=='INTERNAL'||!s.domains.includes(q.domain)||!s.allowedPurposes.includes(q.purpose)||s.refreshHours===null||age<0||age>s.refreshHours||age>e.ruleVersion.maxAgeHours!;}))throw new ConflictException('Clear evidence is no longer eligible or fresh');}
     else if(e.caseId!==id||e.result!=='BREACH')throw new BadRequestException('Case breach evidence required');
    }
    if(q.action==='close'&&await tx.intervention.count({where:{caseId:id,state:{notIn:['CLOSED','CANCELLED','REJECTED']}}}))throw new ConflictException('Open interventions remain');

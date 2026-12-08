@@ -153,7 +153,7 @@ export class RiskService{
     await tx.outboxEvent.create({data:{eventType:'risk.case.opened',aggregateType:'RiskCase',aggregateId:caseId,aggregateVersion:0,payload:{caseId,synthetic:true}}});
    }
   }
-  const e=await tx.riskEvaluation.create({data:{ruleVersionId:id,indicatorId:s.id,result:evaluation.result,observedValue:evaluation.observedValue,coverage:evaluation.coverage,explanation:evaluation.reason,confidenceLabel:evaluation.result==='BREACH'?'DETERMINISTIC_UNVERIFIED':null,caseId}});
+  const e=await tx.riskEvaluation.create({data:{ruleVersionId:id,indicatorId:s.id,result:evaluation.result,observedValue:evaluation.observedValue,coverage:evaluation.coverage,explanation:evaluation.reason,evaluatedBy:actor,confidenceLabel:evaluation.result==='BREACH'?'DETERMINISTIC_UNVERIFIED':null,caseId}});
   await tx.auditEvent.create({data:{actor,action:'risk.evaluated',target:e.id,detail:{ruleVersionId:id,indicatorId:s.id,result:e.result,caseId}}});
   return {id:e.id,result:e.result,reason:e.explanation,caseId,synthetic:true,humanVerificationRequired:e.result==='BREACH'};
  };return existingTx?work(existingTx):this.run(actor,work);}

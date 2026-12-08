@@ -51,3 +51,6 @@ CREATE TRIGGER keic_risk_family_immutable BEFORE UPDATE OR DELETE ON "RiskRule" 
 CREATE UNIQUE INDEX keic_risk_one_approved ON "RiskRuleVersion" ("ruleId") WHERE state='APPROVED';
 CREATE UNIQUE INDEX keic_risk_one_draft ON "RiskRuleVersion" ("ruleId") WHERE state='DRAFT';
 ALTER TABLE "RiskCase" ADD CHECK ("escalationLevel" BETWEEN 0 AND 3);
+
+ALTER TABLE "RiskEvaluationFeedback" ADD CHECK (length(trim(rationale))>=5 AND length(trim("evidenceRef"))>=3);
+CREATE TRIGGER keic_risk_feedback_immutable BEFORE UPDATE OR DELETE ON "RiskEvaluationFeedback" FOR EACH ROW EXECUTE FUNCTION keic_immutable_record();
