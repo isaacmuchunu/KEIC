@@ -56,6 +56,7 @@ jobs:
       - run: node --test test/dashboard-integration.cjs
       - run: node --test test/boundary-integration.cjs
       - run: node --test test/risk-integration.cjs
+      - run: node --test test/anomaly-integration.cjs
       - uses: actions/upload-artifact@v4
         with:
           name: reviewed-candidate-migration
