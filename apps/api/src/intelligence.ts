@@ -52,7 +52,7 @@ export class IntelligenceService{
    const facts=entries.map(e=>toFact(e.fact));
    let result;try{result=calculate(m,facts,[q.institutionId],filters,{minimumCoverage:0,minimumCohort:null});}catch{throw new ServiceUnavailableException('Analytical integrity check failed');}
    await tx.auditEvent.create({data:{actor,action:'indicator.evaluated',target:q.institutionId,detail:{metric:m.code,metricVersion:m.version,publicationVersion:q.publicationVersion,periodId:q.periodId,purpose:q.purpose,status:result.status}}});
-   return {...result,publicationVersion:publication.version,publicationId:publication.id,periodId:q.periodId,institutionId:q.institutionId,dimensions:filters,definitionStatus:'DRAFT_SYNTHETIC',synthetic:true,computedAt:new Date().toISOString()};
+   return {...result,publicationVersion:publication.version,publicationId:publication.id,periodId:q.periodId,institutionId:q.institutionId,dimensions:filters,definitionStatus:'DRAFT_SYNTHETIC',evaluationMode:'EXACT_PUBLICATION_ON_DEMAND',synthetic:true,computedAt:new Date().toISOString()};
   },{isolationLevel:'RepeatableRead',timeout:30000});
  }
 }

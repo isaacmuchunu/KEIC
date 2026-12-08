@@ -1,0 +1,44 @@
+const test=require('node:test');const assert=require('node:assert/strict');
+const {PrismaClient}=require('@prisma/client');const {AccessService}=require('../dist/auth');
+const {IngestionService}=require('../dist/ingestion');const {PublicationService}=require('../dist/publication');const {AdvancedIntelligenceService}=require('../dist/advanced-intelligence');const {IntelligenceService}=require('../dist/intelligence');
+const db=new PrismaClient();
+test('E08 completion: cross-domain authorization, complete census, historical changes and fallback',async()=>{
+ assert.equal(process.env.KEIC_DISPOSABLE_DB,'YES');
+ try{
+ const school=await db.institution.findUniqueOrThrow({where:{code:'DEMO-SCHOOL-001'}});
+ const other=await db.institution.findUniqueOrThrow({where:{code:'DEMO-SCHOOL-002'}});
+ const period=await db.academicPeriod.findUniqueOrThrow({where:{code:'DEMO-2026-T1'}});
+ const actor=await db.principal.findUniqueOrThrow({where:{subject:'demo-hoi-001'}});
+ const reviewer=await db.principal.findUniqueOrThrow({where:{subject:'demo-e07-reviewer'}});
+ const a=await db.roleAssignment.findFirstOrThrow({where:{principalId:actor.id}});
+ const r=await db.roleAssignment.findFirstOrThrow({where:{principalId:reviewer.id}});
+ const access=new AccessService(db),advanced=new AdvancedIntelligenceService(db,access),ingest=new IngestionService(db,access),publish=new PublicationService(db,access),intelligence=new IntelligenceService(db,access);
+ const base={institutionId:school.id,periodId:period.id,purpose:'DEMO',publicationVersion:3};
+ const coverage=await advanced.coverage(actor.id,base);
+ assert.equal(coverage.expectedCells,18);assert.equal(coverage.reportedCells,2);assert.equal(coverage.complete,false);
+ const cmp=await advanced.compare(actor.id,{...base,publicationVersion:2,baselineVersion:1,baselinePeriodId:period.id,domain:'LEARNERS',metric:'reported_enrolment',dimensions:JSON.stringify({gradeCode:'G2',sexCode:'F'})});
+ assert.equal(cmp.change.absoluteChange,'5.000000');
+ const different=await advanced.compare(actor.id,{...base,baselineVersion:2,baselinePeriodId:period.id,domain:'LEARNERS',metric:'reported_enrolment'});
+ assert.equal(different.change.status,'UNAVAILABLE');
+ await assert.rejects(()=>advanced.resource(actor.id,{...base,metric:'learner_teacher_ratio',category:'ALL'}),e=>e.getStatus()===404);
+ await assert.rejects(()=>advanced.coverage(actor.id,{...base,institutionId:other.id}),e=>e.getStatus()===404);
+ for(const assignmentId of [a.id,r.id])await db.domainEntitlement.create({data:{assignmentId,domain:'WORKFORCE',purpose:'DEMO',sensitivity:'INTERNAL'}});
+ const source=await db.dataSource.findUniqueOrThrow({where:{code:'DEMO-ENROLMENT'}}),contract=await db.sourceContract.findFirstOrThrow({where:{sourceId:source.id}});
+ const grades=await db.gradeReference.findMany({where:{curriculumId:period.curriculumId,level:{in:['PRIMARY','JUNIOR']}}});
+ const rows=grades.flatMap(g=>['M','F'].filter(()=>g.code!=='G2').map(sexCode=>({institutionId:school.id,periodId:period.id,kind:'ENROLMENT',observedAt:'2026-02-01T00:00:00Z',payload:{gradeCode:g.code,level:g.level,sexCode,count:10}})));
+ const batch=await ingest.create(actor.id,{sourceId:source.id,contractId:contract.id,domain:'LEARNERS',purpose:'DEMO',idempotencyKey:'e08-full-cells',rows});
+ await ingest.validate(actor.id,{domain:'LEARNERS',purpose:'DEMO'},batch.id);await publish.approve(reviewer.id,batch.id,{domain:'LEARNERS',purpose:'DEMO'});const full=await publish.publish(reviewer.id,batch.id,{domain:'LEARNERS',purpose:'DEMO'});
+ assert.equal((await advanced.coverage(actor.id,{...base,publicationVersion:full.version})).complete,true);
+ const ws=await db.dataSource.create({data:{code:'DEMO-WORKFORCE-E08',name:'Synthetic staffing',ownerRef:'fixture',sensitivity:'INTERNAL',allowedPurposes:['DEMO'],domains:['WORKFORCE'],usageTerms:'Synthetic only',enabled:true,refreshHours:24}});
+ const wc=await db.sourceContract.create({data:{sourceId:ws.id,version:1,schema:{kinds:['WORKFORCE'],payloadSchemas:{WORKFORCE:{additionalProperties:false,required:['staffCategory','measureUnit','deployed','required'],properties:{staffCategory:{type:'string'},measureUnit:{type:'string'},deployed:{type:'integer'},required:{type:'integer'}}}}},fieldClassification:{},precedence:1,approvedBy:'fixture',validFrom:new Date('2026-01-01')}});
+ const wq={domain:'WORKFORCE',purpose:'DEMO'};
+ const wb=await ingest.create(actor.id,{...wq,sourceId:ws.id,contractId:wc.id,idempotencyKey:'e08-staffing-001',rows:[{institutionId:school.id,periodId:period.id,kind:'WORKFORCE',observedAt:'2026-02-01T00:00:00Z',payload:{staffCategory:'ALL',measureUnit:'HEADCOUNT',deployed:15,required:20}}]});
+ assert.equal((await ingest.validate(actor.id,wq,wb.id)).state,'VALIDATED');await publish.approve(reviewer.id,wb.id,wq);const wp=await publish.publish(reviewer.id,wb.id,wq);
+ const ratio=await advanced.resource(actor.id,{...base,publicationVersion:wp.version,metric:'learner_teacher_ratio',category:'ALL'});
+ assert.equal(ratio.value,'15.000000');assert.equal(ratio.numerator,'225.000000');assert.equal(ratio.factIds.length,19);
+ const fallback=await intelligence.evaluate(actor.id,{...base,publicationVersion:wp.version,domain:'LEARNERS',metric:'reported_enrolment'});
+ assert.equal(fallback.value,'225.000000');
+ const fresh=await advanced.freshness(actor.id,{...base,publicationVersion:wp.version,domain:'WORKFORCE'});
+ assert.equal(fresh.sources[0].status,'STALE');
+ }finally{await db.$disconnect();}
+});

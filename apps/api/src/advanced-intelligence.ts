@@ -61,7 +61,7 @@ export class AdvancedIntelligenceService{
   return {...result,synthetic:true,publicationVersion:q.publicationVersion};
  });}
  async resource(actor:string,q:ResourceQuery){return this.run(actor,async tx=>{
-  const domain=crossDomains[q.metric];if(!domain)throw new BadRequestException('Unknown cross-domain metric');
+  const domain=Object.hasOwn(crossDomains,q.metric)?crossDomains[q.metric]:undefined;if(!domain)throw new BadRequestException('Unknown cross-domain metric');
   const a=await this.load(tx,actor,q,['LEARNERS',domain]);
   const result=resourceRatio(q.metric,a.facts,q.institutionId,a.expected,q.category,30);
   await this.audit(tx,actor,q,'indicator.cross_domain',{metric:q.metric,status:result.status});
@@ -77,7 +77,7 @@ export class AdvancedIntelligenceService{
   const before=calculate(m,a.facts,[q.institutionId],filters,policy),after=calculate(m,b.facts,[q.institutionId],filters,policy);
   // Compare reported counts only if the observed dimension support is unchanged.
   const grain=(facts:typeof a.facts,ids:string[])=>facts.filter(f=>ids.includes(f.id)).map(f=>JSON.stringify(m.dimensions.map(k=>f.payload[k]??null))).sort().join('|');
-  const sameSupport=grain(a.facts,before.factIds)===grain(b.facts,after.factIds);
+  const sameSupport=grain(a.facts,before.factIds)===grain(b.facts,after.factIds)&&JSON.stringify(a.expected.map(x=>JSON.stringify(x)).sort())===JSON.stringify(b.expected.map(x=>JSON.stringify(x)).sort());
   const result=change(sameSupport?before:{...before,status:'PARTIAL'},after,m.operation==='RATIO'||m.operation==='CONNECTED'?m.scale??1:undefined);
   await this.audit(tx,actor,q,'indicator.compared',{metric:m.code,baselineVersion:q.baselineVersion,baselinePeriodId:q.baselinePeriodId,status:result.status});
   return {metric:m.code,metricVersion:m.version,before,after,change:result,comparableObservedDimensions:sameSupport,comparisonType:a.period.id===b.period.id?'PUBLICATION_REVISION':'MATCHED_TERM',baselineVersion:a.pub.version,publicationVersion:b.pub.version,synthetic:true};
@@ -87,7 +87,7 @@ export class AdvancedIntelligenceService{
   const now=new Date(),sources=new Map<string,{sourceCode:string;oldestObservedAt:string;latestObservedAt:string;refreshHours:number|null;status:string;ageHours:number|null}>();
   for(const e of a.entries){const s=e.fact.snapshot.batch.source,at=e.fact.snapshot.observedAt,iso=at.toISOString();const prev=sources.get(s.id);
    if(!prev)sources.set(s.id,{sourceCode:s.code,oldestObservedAt:iso,latestObservedAt:iso,refreshHours:s.refreshHours,...freshness(at,now,s.refreshHours)});
-   else{if(iso<prev.oldestObservedAt)Object.assign(prev,{oldestObservedAt:iso,...freshness(at,now,s.refreshHours)});if(iso>prev.latestObservedAt)prev.latestObservedAt=iso;}
+   else{if(iso<prev.oldestObservedAt)Object.assign(prev,{oldestObservedAt:iso,...freshness(at,now,s.refreshHours)});if(iso>prev.latestObservedAt)prev.latestObservedAt=iso;if(at>now){prev.status='INVALID_OBSERVATION';prev.ageHours=null;}}
   }
   await this.audit(tx,actor,q,'indicator.freshness',{domain:q.domain,sourceCount:sources.size});
   return {asOf:now.toISOString(),sources:[...sources.values()].sort((a,b)=>a.sourceCode.localeCompare(b.sourceCode)),synthetic:true};
