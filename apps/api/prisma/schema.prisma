@@ -44,6 +44,8 @@ model Organisation {
   code String @unique
   name String
   grants Grant[]
+  assignments RoleAssignment[]
+  roles AccessRole[]
 }
 model Jurisdiction {
   id String @id @default(uuid())
@@ -58,6 +60,12 @@ model Jurisdiction {
   geometryVerified Boolean @default(false)
   institutions Institution[]
   grants Grant[]
+  assignments RoleAssignment[]
+  parentLinks JurisdictionRelationship[] @relation("ChildJurisdiction")
+  childLinks JurisdictionRelationship[] @relation("ParentJurisdiction")
+  boundaries JurisdictionGeometryVersion[]
+  memberships InstitutionJurisdictionMembership[]
+  crosswalks JurisdictionCrosswalk[]
 }
 model Institution {
   id String @id @default(uuid())
@@ -67,11 +75,16 @@ model Institution {
   jurisdiction Jurisdiction @relation(fields:[jurisdictionId], references:[id])
   level Level
   indicators Indicator[]
+  assignments RoleAssignment[]
+  identifiers InstitutionIdentifier[]
+  offeredLevels InstitutionLevel[]
+  memberships InstitutionJurisdictionMembership[]
   @@index([jurisdictionId])
 }
 model Principal {
   id String @id @default(uuid())
-  subject String @unique
+  subject String @unique // Legacy scaffold; remove uniqueness after issuer-aware API cutover
+  issuer String @default("legacy-unconfigured")
   active Boolean @default(true)
   grants Grant[]
 }
@@ -141,4 +154,224 @@ model AuditEvent {
   detail Json
   createdAt DateTime @default(now())
   @@index([actor,createdAt])
+}
+
+enum Sensitivity {
+  PUBLIC
+  INTERNAL
+  RESTRICTED
+  HIGHLY_RESTRICTED
+}
+enum GeometryStatus {
+  PROVISIONAL
+  VERIFIED
+  REJECTED
+}
+model AccessRole {
+  id String @id @default(uuid())
+  organisationId String
+  organisation Organisation @relation(fields: [organisationId], references: [id], onDelete: Restrict)
+  code String
+  name String
+  version Int @default(1)
+  permissions RolePermission[]
+  assignments RoleAssignment[]
+  @@unique([organisationId, code, version])
+}
+model Permission {
+  id String @id @default(uuid())
+  code String @unique
+  description String
+  roles RolePermission[]
+}
+model RolePermission {
+  roleId String
+  permissionId String
+  role AccessRole @relation(fields: [roleId], references: [id], onDelete: Restrict)
+  permission Permission @relation(fields: [permissionId], references: [id], onDelete: Restrict)
+  @@id([roleId, permissionId])
+}
+model RoleAssignment {
+  id String @id @default(uuid())
+  principalId String
+  organisationId String
+  roleId String
+  jurisdictionId String?
+  institutionId String?
+  principal Principal @relation(fields: [principalId], references: [id], onDelete: Restrict)
+  organisation Organisation @relation(fields: [organisationId], references: [id], onDelete: Restrict)
+  role AccessRole @relation(fields: [roleId], references: [id], onDelete: Restrict)
+  jurisdiction Jurisdiction? @relation(fields: [jurisdictionId], references: [id], onDelete: Restrict)
+  institution Institution? @relation(fields: [institutionId], references: [id], onDelete: Restrict)
+  authorityScheme String
+  validFrom DateTime
+  validUntil DateTime?
+  revokedAt DateTime?
+  grantedBy String
+  entitlements DomainEntitlement[]
+  approvalAuthorities ApprovalAuthority[]
+  delegations Delegation[] @relation("Delegator")
+  receivedDelegations Delegation[] @relation("Delegate")
+  @@index([principalId, validFrom, validUntil])
+}
+model DomainEntitlement {
+  id String @id @default(uuid())
+  assignmentId String
+  assignment RoleAssignment @relation(fields: [assignmentId], references: [id], onDelete: Restrict)
+  domain Domain
+  purpose String
+  sensitivity Sensitivity
+  @@unique([assignmentId, domain, purpose, sensitivity])
+}
+model ApprovalAuthority {
+  id String @id @default(uuid())
+  assignmentId String
+  assignment RoleAssignment @relation(fields: [assignmentId], references: [id], onDelete: Restrict)
+  category String
+  action String
+  monetaryLimit Decimal? @db.Decimal(18, 2)
+  validFrom DateTime
+  validUntil DateTime?
+  @@index([assignmentId, category, action])
+}
+model Delegation {
+  id String @id @default(uuid())
+  fromAssignmentId String
+  toAssignmentId String
+  fromAssignment RoleAssignment @relation("Delegator", fields: [fromAssignmentId], references: [id], onDelete: Restrict)
+  toAssignment RoleAssignment @relation("Delegate", fields: [toAssignmentId], references: [id], onDelete: Restrict)
+  validFrom DateTime
+  validUntil DateTime
+  revokedAt DateTime?
+}
+model JurisdictionRelationship {
+  id String @id @default(uuid())
+  parentId String
+  childId String
+  parent Jurisdiction @relation("ParentJurisdiction", fields: [parentId], references: [id], onDelete: Restrict)
+  child Jurisdiction @relation("ChildJurisdiction", fields: [childId], references: [id], onDelete: Restrict)
+  authorityScheme String
+  validFrom DateTime
+  validUntil DateTime?
+  sourceRef String
+  @@unique([childId, authorityScheme, validFrom])
+  @@index([parentId, authorityScheme, validFrom])
+}
+model JurisdictionGeometryVersion {
+  id String @id @default(uuid())
+  jurisdictionId String
+  jurisdiction Jurisdiction @relation(fields: [jurisdictionId], references: [id], onDelete: Restrict)
+  version Int
+  geojson Json
+  sourceRef String
+  checksum String
+  status GeometryStatus @default(PROVISIONAL)
+  proxy Boolean @default(true)
+  validFrom DateTime
+  validUntil DateTime?
+  @@unique([jurisdictionId, version])
+}
+model AdministrativeBoundary {
+  id String @id @default(uuid())
+  source String
+  externalCode String
+  version String
+  geojson Json
+  checksum String
+  crosswalks JurisdictionCrosswalk[]
+  @@unique([source, externalCode, version])
+}
+model JurisdictionCrosswalk {
+  id String @id @default(uuid())
+  jurisdictionId String
+  boundaryId String
+  jurisdiction Jurisdiction @relation(fields: [jurisdictionId], references: [id], onDelete: Restrict)
+  boundary AdministrativeBoundary @relation(fields: [boundaryId], references: [id], onDelete: Restrict)
+  method String
+  status GeometryStatus @default(PROVISIONAL)
+  approvedBy String?
+  validFrom DateTime
+  validUntil DateTime?
+  @@unique([jurisdictionId, boundaryId, validFrom])
+}
+model InstitutionIdentifier {
+  id String @id @default(uuid())
+  institutionId String
+  institution Institution @relation(fields: [institutionId], references: [id], onDelete: Restrict)
+  source String
+  externalCode String
+  validFrom DateTime
+  validUntil DateTime?
+  @@unique([source, externalCode, validFrom])
+  @@index([institutionId])
+}
+model InstitutionLevel {
+  id String @id @default(uuid())
+  institutionId String
+  institution Institution @relation(fields: [institutionId], references: [id], onDelete: Restrict)
+  level Level
+  validFrom DateTime
+  validUntil DateTime?
+  @@unique([institutionId, level, validFrom])
+}
+model InstitutionJurisdictionMembership {
+  id String @id @default(uuid())
+  institutionId String
+  jurisdictionId String
+  institution Institution @relation(fields: [institutionId], references: [id], onDelete: Restrict)
+  jurisdiction Jurisdiction @relation(fields: [jurisdictionId], references: [id], onDelete: Restrict)
+  authorityScheme String
+  sourceRef String
+  validFrom DateTime
+  validUntil DateTime?
+  @@unique([institutionId, authorityScheme, validFrom])
+  @@index([jurisdictionId, authorityScheme, validFrom])
+}
+model CurriculumVersion {
+  id String @id @default(uuid())
+  code String @unique
+  name String
+  sourceRef String
+  validFrom DateTime
+  validUntil DateTime?
+  grades GradeReference[]
+  learningAreas LearningAreaReference[]
+  periods AcademicPeriod[]
+  pathways SeniorPathwayReference[]
+}
+model AcademicPeriod {
+  id String @id @default(uuid())
+  code String @unique
+  year Int
+  term Int
+  startsAt DateTime
+  endsAt DateTime
+  curriculumId String
+  curriculum CurriculumVersion @relation(fields: [curriculumId], references: [id], onDelete: Restrict)
+  @@unique([year, term, curriculumId])
+}
+model GradeReference {
+  id String @id @default(uuid())
+  curriculumId String
+  curriculum CurriculumVersion @relation(fields: [curriculumId], references: [id], onDelete: Restrict)
+  code String
+  level Level
+  sequence Int
+  @@unique([curriculumId, code])
+}
+model LearningAreaReference {
+  id String @id @default(uuid())
+  curriculumId String
+  curriculum CurriculumVersion @relation(fields: [curriculumId], references: [id], onDelete: Restrict)
+  code String
+  name String
+  @@unique([curriculumId, code])
+}
+model SeniorPathwayReference {
+  id String @id @default(uuid())
+  curriculumId String
+  curriculum CurriculumVersion @relation(fields: [curriculumId], references: [id], onDelete: Restrict)
+  code String
+  name String
+  @@unique([curriculumId, code])
 }
