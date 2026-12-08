@@ -955,6 +955,7 @@ model InterventionTask {
   interventionId String
   intervention Intervention @relation(fields: [interventionId], references: [id], onDelete: Restrict)
   proposalId String
+  milestoneKey Int @default(0)
   title String
   assigneeId String
   assignee Principal @relation(fields: [assigneeId], references: [id], onDelete: Restrict)
@@ -963,6 +964,7 @@ model InterventionTask {
   completedAt DateTime?
   version Int @default(0)
   evidence InterventionEvidence[]
+  @@unique([proposalId, milestoneKey])
   @@index([assigneeId, state, dueAt])
   @@unique([id, interventionId])
 }

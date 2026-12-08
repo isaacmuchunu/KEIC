@@ -61,3 +61,6 @@ CREATE TRIGGER keic_intervention_decision_immutable BEFORE UPDATE OR DELETE ON "
 CREATE TRIGGER keic_intervention_transition_immutable BEFORE UPDATE OR DELETE ON "InterventionTransition" FOR EACH ROW EXECUTE FUNCTION keic_immutable_record();
 ALTER TABLE "InterventionDecision" ADD CHECK (stage IN ('TECHNICAL','FINANCIAL'));
 ALTER TABLE "InterventionProposal" ADD CHECK ("targetDirection" IS NULL OR "targetDirection" IN ('HIGHER','LOWER'));
+
+CREATE TRIGGER keic_intervention_evidence_immutable BEFORE UPDATE OR DELETE ON "InterventionEvidence" FOR EACH ROW EXECUTE FUNCTION keic_immutable_record();
+ALTER TABLE "InterventionTask" ADD CHECK ("milestoneKey" BETWEEN 0 AND 20);

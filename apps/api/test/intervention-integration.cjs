@@ -1,5 +1,6 @@
 const test=require('node:test');const assert=require('node:assert/strict');const {PrismaClient}=require('@prisma/client');
 const {RiskService}=require('../dist/risk');const {RiskCaseService}=require('../dist/risk-cases');const {InterventionService}=require('../dist/interventions');
+const {InterventionExecutionService}=require('../dist/intervention-execution');
 const db=new PrismaClient();
 test('E11 evidence-bound proposal, revision, distinct approvals and monetary authority',async()=>{
  assert.equal(process.env.KEIC_DISPOSABLE_DB,'YES');
@@ -12,7 +13,7 @@ test('E11 evidence-bound proposal, revision, distinct approvals and monetary aut
  const r=await db.roleAssignment.findFirstOrThrow({where:{principalId:reviewer.id,institutionId:school.id}});
  const finance=await db.principal.create({data:{issuer:'https://keic.invalid/test',subject:'demo-e11-finance'}});
  const f=await db.roleAssignment.create({data:{principalId:finance.id,organisationId:r.organisationId,roleId:r.roleId,institutionId:school.id,authorityScheme:'DEMO',validFrom:new Date('2026-01-01'),grantedBy:'fixture',entitlements:{create:{domain:'WORKFORCE',purpose:'DEMO',sensitivity:'INTERNAL'}}}});
- for(const code of ['intervention:draft','intervention:review','intervention:approve','intervention:read']){
+ for(const code of ['intervention:draft','intervention:review','intervention:approve','intervention:read','intervention:assign','intervention:work']){
  const p=await db.permission.upsert({where:{code},create:{code,description:code},update:{}});
  for(const roleId of [a.roleId,r.roleId])await db.rolePermission.upsert({where:{roleId_permissionId:{roleId,permissionId:p.id}},create:{roleId,permissionId:p.id},update:{}});
  }
@@ -52,5 +53,20 @@ test('E11 evidence-bound proposal, revision, distinct approvals and monetary aut
  await assert.rejects(()=>service.detail(author.id,i.id,{...scope,institutionId:other.id}),e=>e.getStatus()===404);
  assert.equal((await service.list(author.id,{...scope,limit:50})).items.length,1);
  assert.equal(await db.interventionTask.count({where:{interventionId:i.id}}),0);
+ const exec=new InterventionExecutionService(risk,service);
+ const common={...scope,rationale:'Synthetic implementation workflow'};
+ await assert.rejects(()=>exec.assign(reviewer.id,i.id,{...common,expectedVersion:8,assignments:[]}),e=>e.getStatus()===400);
+ assert.equal((await exec.assign(reviewer.id,i.id,{...common,expectedVersion:8,assignments:[{milestoneKey:1,assigneeId:author.id}]})).state,'ASSIGNED');
+ const task=(await exec.read(author.id,i.id,scope)).tasks[0];
+ await assert.rejects(()=>exec.task(reviewer.id,i.id,task.id,{...common,expectedVersion:9,taskVersion:0,action:'start'}),e=>e.getStatus()===403);
+ await exec.task(author.id,i.id,task.id,{...common,expectedVersion:9,taskVersion:0,action:'start'});
+ await assert.rejects(()=>exec.task(author.id,i.id,task.id,{...common,expectedVersion:10,taskVersion:1,action:'complete'}),e=>e.getStatus()===409);
+ const proof=await exec.evidence(author.id,i.id,task.id,{...common,expectedVersion:10,taskVersion:1,artifactRef:'DEMO-EVIDENCE:staffing-review',artifactHash:'a'.repeat(64),description:'Synthetic declared implementation evidence'});
+ assert.equal(proof.artifactVerification,'DECLARED_HASH_NOT_BYTE_VERIFIED');
+ await assert.rejects(()=>db.interventionEvidence.update({where:{id:proof.evidenceId},data:{description:'rewrite'}}));
+ await exec.task(author.id,i.id,task.id,{...common,expectedVersion:11,taskVersion:2,action:'complete'});
+ assert.equal((await exec.complete(reviewer.id,i.id,{...common,expectedVersion:12})).state,'AWAITING_VERIFICATION');
+ assert.equal((await exec.read(author.id,i.id,scope)).tasks[0].state,'COMPLETED');
+ assert.equal(await db.outcomeVerification.count({where:{interventionId:i.id}}),0);
  }finally{await db.$disconnect();}
 });
