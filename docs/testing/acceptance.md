@@ -1,0 +1,10 @@
+# Acceptance and test strategy
+
+Unit: pure calculators, null/zero cases, overlapping grains, weighted aggregation, coverage above 100 where valid; table-driven rule and state transition tests.
+Integration: disposable PostgreSQL, migrations from empty schema, rollback/recovery procedure, uniqueness/check constraints, transactional publication/outbox, duplicate import, parallel approval races, historical reconstruction. No production connection string in CI.
+Security: OIDC malformed/expired/wrong issuer and audience, disabled principals, expired/delegated grants, same-county school IDOR, cross-agency denial, no privilege synthesis across assignments, stale permission cache, sensitivity/purpose mismatch, export and small-cell disclosure, audit immutability.
+GIS: 47 unique county features, geometry validation, approved education subcounty crosswalk, missing/unmapped state, historical membership, no overlapping double-counts, keyboard access (frontend).
+End-to-end: authorised batch -> quarantine -> steward correction -> publication -> dashboard -> rule -> evidence review -> intervention approval -> assignment -> independent verification -> outcome. Synthetic fixture clearly tagged.
+Performance: p95 standard authorised queries <=5 seconds under agreed pilot concurrency, pagination, query plans; proposed 99.5% monthly pilot availability. PRD gates: 100% import traceability; >98% accepted rows pass defined checks; all high severity discrepancies routed; 100% alerts have required metadata; 100% approved interventions retain approver/rationale/assignment/history; zero unresolved critical findings; 80% trained pilot users complete tasks unaided. Targets are proposed, not measured. Model calibration/fairness/baselines gate P1 predictive models.
+
+CI plan: pnpm lockfile, Prisma validate/generate, TypeScript build, unit tests, disposable PostgreSQL integration and security tests, secret and dependency checks. No claim that existing scaffold compiles or that CI is configured. Mark a story done only with reviewed implementation, passing tests, traceability link and documented limitations.
