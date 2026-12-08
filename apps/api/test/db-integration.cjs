@@ -28,6 +28,14 @@ test('disposable database: school isolation, ingestion and constraints',async()=
  const bad=await service.create(actor.id,{...data,idempotencyKey:'integration-bad-001',rows:[{...row,payload:{...row.payload,count:-1}}]});
  assert.equal((await service.validate(actor.id,{domain:'LEARNERS',purpose:'DEMO'},bad.id)).state,'REVIEW_REQUIRED');
  assert.equal(await db.factRevision.count(),0);
+ const membership=await db.institutionJurisdictionMembership.findFirstOrThrow({where:{institutionId:school.id}});
+ await assert.rejects(()=>db.institutionJurisdictionMembership.create({data:{institutionId:school.id,jurisdictionId:membership.jurisdictionId,authorityScheme:membership.authorityScheme,sourceRef:'fixture overlap',validFrom:new Date('2026-02-01')}}));
+ const link=await db.jurisdictionRelationship.findFirstOrThrow({where:{childId:membership.jurisdictionId}});
+ await assert.rejects(()=>db.jurisdictionRelationship.create({data:{parentId:link.childId,childId:link.parentId,authorityScheme:link.authorityScheme,sourceRef:'fixture cycle',validFrom:link.validFrom}}));
+ const audit=await db.auditEvent.findFirstOrThrow();
+ await assert.rejects(()=>db.auditEvent.delete({where:{id:audit.id}}));
+ const raw=await db.rawImportRecord.findFirstOrThrow({where:{batchId:batch.id}});
+ await assert.rejects(()=>db.rawImportRecord.update({where:{id:raw.id},data:{payloadHash:'tampered'}}));
  await assert.rejects(()=>db.$executeRaw`UPDATE "AcademicPeriod" SET term=9 WHERE id=${period.id}`);
  }finally{await db.$disconnect();}
 });

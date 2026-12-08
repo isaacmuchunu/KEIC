@@ -16,8 +16,9 @@ export class AuthGuard implements CanActivate {
    this.keys??=createRemoteJWKSet(new URL(jwks));
    const {payload}=await jwtVerify(h.slice(7),this.keys,{issuer,audience,algorithms:['RS256','ES256'],requiredClaims:['sub','exp']});
    if(!payload.sub)throw Error();
+   if(!issuer.startsWith('https://')||!jwks.startsWith('https://'))throw Error();
    // Fail closed for privileged operations until approved IdP MFA claim contract exists.
-   if(process.env.OIDC_REQUIRE_MFA==='true'&&(!Array.isArray(payload.amr)||!payload.amr.includes('mfa')))throw Error();
+   if((process.env.NODE_ENV==='production'||process.env.OIDC_REQUIRE_MFA==='true')&&(!Array.isArray(payload.amr)||!payload.amr.includes('mfa')))throw Error();
    subject=payload.sub;
   }catch{throw new UnauthorizedException();}
   const principal=await this.db.principal.findUnique({where:{issuer_subject:{issuer,subject}}});

@@ -19,3 +19,6 @@ Hardening increment adds synthetic school-specific identity/source fixtures, con
 
 ## Verification and blockers
 A test connection was supplied in chat and has not been used; it is deliberately not stored here. Hosted DB capability remains unverified. Disposable CI verification recorded above; subsequent commits require new verification. Rotate shared credentials before non-test use. No production data until source agreements, approved thresholds, education jurisdiction register, OIDC/MFA, DPIA, disclosure controls and security acceptance.
+
+## E06-R audit and remediation
+8dcea47 CI run 48118049526 passed all configured checks, including PostgreSQL integration. First remediation increment adds candidate MFA, temporal integrity, agency FK, immutable logs/raw inputs, synthetic opt-in and negative tests. See security/pre-e07-remediation.md. E07 remains HOLD pending acceptance.

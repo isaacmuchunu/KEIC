@@ -33,7 +33,7 @@ export class IngestionService {
  constructor(private db:PrismaService,private access:AccessService){}
  private async authorize(actor:string,q:BatchQuery,id:string,permission:string){
  const batch=await this.db.importBatch.findUnique({where:{id},include:{source:true,contract:true}});
- if(!batch||batch.domain!==q.domain||batch.purpose!==q.purpose||!batch.synthetic||!batch.source.domains.includes(q.domain)||!batch.source.allowedPurposes.includes(q.purpose))throw new NotFoundException();
+ if(process.env.KEIC_SYNTHETIC_IMPORTS!=='true'||process.env.NODE_ENV==='production'||!batch||batch.domain!==q.domain||batch.purpose!==q.purpose||!batch.synthetic||!batch.source.domains.includes(q.domain)||!batch.source.allowedPurposes.includes(q.purpose))throw new NotFoundException();
  const scope=await this.access.resolve(actor,q.domain,permission,q.purpose,batch.source.sensitivity);
  const records=await this.db.rawImportRecord.findMany({where:{batchId:id},select:{payload:true}});
  for(const row of records){const p=row.payload as unknown as ImportRow;if(!scope.institutionIds.includes(p.institutionId))throw new NotFoundException();}
@@ -43,7 +43,7 @@ export class IngestionService {
  const source=await this.db.dataSource.findUnique({where:{id:d.sourceId}});
  if(!source||!source.enabled||!source.domains.includes(d.domain)||!source.allowedPurposes.includes(d.purpose))throw new ForbiddenException();
  // Prototype only: synthetic sources explicitly marked by code.
- if(!source.code.startsWith('DEMO-'))throw new ForbiddenException('Only synthetic sources enabled');
+ if(process.env.KEIC_SYNTHETIC_IMPORTS!=='true'||process.env.NODE_ENV==='production'||!source.code.startsWith('DEMO-'))throw new ForbiddenException('Only synthetic sources enabled');
  const scope=await this.access.resolve(actor,d.domain,'import:create',d.purpose,source.sensitivity);
  const contract=await this.db.sourceContract.findUnique({where:{id:d.contractId}});
  const now=new Date();

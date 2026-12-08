@@ -27,6 +27,7 @@ jobs:
     env:
       DATABASE_URL: postgresql://keic:ci_only@localhost:5432/keic_ci
       KEIC_DISPOSABLE_DB: 'YES'
+      KEIC_SYNTHETIC_IMPORTS: 'true'
     steps:
       - uses: actions/checkout@v4
       - uses: pnpm/action-setup@v4
