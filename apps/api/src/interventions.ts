@@ -129,6 +129,21 @@ export class InterventionService{
   const next=q.decision==='REJECT'?'REJECTED':q.decision==='REQUEST_REVISION'?'REVISION_REQUIRED':stage==='TECHNICAL'&&p.estimatedCost.gt(0)?'UNDER_REVIEW':'APPROVED';
   return this.transition(tx,id,i.version,i.state,next,'DECISION_'+stage,actor,q.rationale);
  });}
+ async dashboard(actor:string,q:RiskScope){return this.risk.run(actor,async tx=>{
+  await this.risk.authorise(tx,actor,q,'intervention:read');
+  const rows=await tx.intervention.findMany({where:{riskCase:{institutionId:q.institutionId,rule:{domain:q.domain,purpose:q.purpose,scopeKey:'INSTITUTION:'+q.institutionId,code:{startsWith:'DEMO-RISK-'}}}},include:{proposals:{orderBy:{revision:'desc'},take:1},tasks:true,outcomes:{orderBy:{verifiedAt:'desc'},take:1}},take:501});
+  if(rows.length>500)throw new ConflictException('Dashboard pilot limit');
+  const states:Record<string,number>={},now=new Date();let proposed=new Prisma.Decimal(0),approved=new Prisma.Decimal(0),overdue=0,accepted=0,missingCost=0;
+  const authorised=['APPROVED','ASSIGNED','IN_PROGRESS','AWAITING_VERIFICATION','VERIFIED','CLOSED'];
+  for(const i of rows){
+   await this.scopedCase(tx,i.caseId,q);states[i.state]=(states[i.state]??0)+1;
+   const cost=i.proposals[0]?.estimatedCost;if(cost===null||cost===undefined)missingCost++;else if(!['REJECTED','CANCELLED'].includes(i.state)){proposed=proposed.plus(cost);if(authorised.includes(i.state))approved=approved.plus(cost);}
+   overdue+=i.tasks.filter(t=>!['COMPLETED','CANCELLED'].includes(t.state)&&t.dueAt<now).length;
+   if(['VERIFIED','CLOSED'].includes(i.state)&&i.outcomes[0]?.result==='ACCEPTED')accepted++;
+  }
+  await tx.auditEvent.create({data:{actor,action:'intervention.dashboard.read',target:q.institutionId,detail:{domain:q.domain,purpose:q.purpose,count:rows.length}}});
+  return {asOf:now.toISOString(),states,total:rows.length,overdueTasks:overdue,acceptedCurrentOutcomes:accepted,estimatedProposedCost:proposed.toFixed(2),estimatedApprovedCost:approved.toFixed(2),missingCost,currency:'KES',costInterpretation:'ESTIMATES_NOT_COMMITMENTS_OR_EXPENDITURE',synthetic:true};
+ });}
  async list(actor:string,q:Queue){return this.risk.run(actor,async tx=>{
   await this.risk.authorise(tx,actor,q,'intervention:read');
   const rows=await tx.intervention.findMany({where:{state:q.state,riskCase:{institutionId:q.institutionId,rule:{domain:q.domain,purpose:q.purpose,scopeKey:'INSTITUTION:'+q.institutionId,code:{startsWith:'DEMO-RISK-'}}}},orderBy:[{updatedAt:'desc'},{id:'asc'}],take:q.limit});
@@ -147,6 +162,7 @@ export class InterventionService{
 @Controller('interventions')
 export class InterventionController{
  constructor(private service:InterventionService){}
+ @Get('dashboard') dashboard(@Req() r:ActorRequest,@Query() q:RiskScope){return this.service.dashboard(r.actor,q);}
  @Get() list(@Req() r:ActorRequest,@Query() q:Queue){return this.service.list(r.actor,q);}
  @Get('recommendations/:caseId') recommend(@Req() r:ActorRequest,@Param('caseId',ParseUUIDPipe) id:string,@Query() q:RiskScope){return this.service.recommend(r.actor,id,q);}
  @Post() create(@Req() r:ActorRequest,@Body() q:Create){return this.service.create(r.actor,q);}

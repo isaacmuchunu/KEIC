@@ -1,6 +1,7 @@
 const test=require('node:test');const assert=require('node:assert/strict');const {PrismaClient}=require('@prisma/client');
 const {RiskService}=require('../dist/risk');const {RiskCaseService}=require('../dist/risk-cases');const {InterventionService}=require('../dist/interventions');
 const {InterventionExecutionService}=require('../dist/intervention-execution');
+const {InterventionOutcomeService}=require('../dist/intervention-outcomes');const {AccessService}=require('../dist/auth');const {IngestionService}=require('../dist/ingestion');const {PublicationService}=require('../dist/publication');const {OutboxWorker}=require('../dist/worker/outbox');const {materialise}=require('../dist/worker/materialise');
 const db=new PrismaClient();
 test('E11 evidence-bound proposal, revision, distinct approvals and monetary authority',async()=>{
  assert.equal(process.env.KEIC_DISPOSABLE_DB,'YES');
@@ -13,7 +14,7 @@ test('E11 evidence-bound proposal, revision, distinct approvals and monetary aut
  const r=await db.roleAssignment.findFirstOrThrow({where:{principalId:reviewer.id,institutionId:school.id}});
  const finance=await db.principal.create({data:{issuer:'https://keic.invalid/test',subject:'demo-e11-finance'}});
  const f=await db.roleAssignment.create({data:{principalId:finance.id,organisationId:r.organisationId,roleId:r.roleId,institutionId:school.id,authorityScheme:'DEMO',validFrom:new Date('2026-01-01'),grantedBy:'fixture',entitlements:{create:{domain:'WORKFORCE',purpose:'DEMO',sensitivity:'INTERNAL'}}}});
- for(const code of ['intervention:draft','intervention:review','intervention:approve','intervention:read','intervention:assign','intervention:work']){
+ for(const code of ['intervention:draft','intervention:review','intervention:approve','intervention:read','intervention:assign','intervention:work','intervention:verify']){
  const p=await db.permission.upsert({where:{code},create:{code,description:code},update:{}});
  for(const roleId of [a.roleId,r.roleId])await db.rolePermission.upsert({where:{roleId_permissionId:{roleId,permissionId:p.id}},create:{roleId,permissionId:p.id},update:{}});
  }
@@ -68,5 +69,35 @@ test('E11 evidence-bound proposal, revision, distinct approvals and monetary aut
  assert.equal((await exec.complete(reviewer.id,i.id,{...common,expectedVersion:12})).state,'AWAITING_VERIFICATION');
  assert.equal((await exec.read(author.id,i.id,scope)).tasks[0].state,'COMPLETED');
  assert.equal(await db.outcomeVerification.count({where:{interventionId:i.id}}),0);
+ const verifier=await db.principal.create({data:{issuer:'https://keic.invalid/test',subject:'demo-e11-verifier'}});
+ await db.roleAssignment.create({data:{principalId:verifier.id,organisationId:r.organisationId,roleId:r.roleId,institutionId:school.id,authorityScheme:'DEMO',validFrom:new Date('2026-01-01'),grantedBy:'fixture',entitlements:{create:{domain:'WORKFORCE',purpose:'DEMO',sensitivity:'INTERNAL'}}}});
+ const outcomes=new InterventionOutcomeService(risk,service);
+ const vq={...common,expectedVersion:13,followupId:baseline.indicatorId,decision:'ACCEPTED',limitations:'Observational synthetic result; no causal claim.',evidenceReviewed:true};
+ await assert.rejects(()=>outcomes.verify(author.id,i.id,vq),e=>e.getStatus()===403);
+ await assert.rejects(()=>outcomes.verify(verifier.id,i.id,vq),e=>e.getStatus()===400);
+ // Actual post-implementation observation in a distinct synthetic reporting period.
+ const oldPeriod=await db.academicPeriod.findUniqueOrThrow({where:{id:c.periodId}});
+ const now=new Date(),start=new Date(now.getTime()-3600000),end=new Date(now.getTime()+86400000);
+ const period=await db.academicPeriod.create({data:{code:'DEMO-E11-FOLLOWUP',year:now.getUTCFullYear(),term:3,curriculumId:oldPeriod.curriculumId,startsAt:start,endsAt:end}});
+ const source=await db.dataSource.findUniqueOrThrow({where:{code:'DEMO-WORKFORCE-E08'}});
+ await db.dataSource.update({where:{id:source.id},data:{refreshHours:24}});
+ const contract=await db.sourceContract.findFirstOrThrow({where:{sourceId:source.id}});
+ const access=new AccessService(db),ingest=new IngestionService(db,access),publish=new PublicationService(db,access);
+ const batch=await ingest.create(author.id,{domain:scope.domain,purpose:scope.purpose,sourceId:source.id,contractId:contract.id,idempotencyKey:'e11-followup-fixture',rows:[{institutionId:school.id,periodId:period.id,kind:'WORKFORCE',observedAt:new Date().toISOString(),payload:{staffCategory:'ALL',measureUnit:'HEADCOUNT',deployed:18,required:20}}]});
+ assert.equal((await ingest.validate(author.id,scope,batch.id)).state,'VALIDATED');await publish.approve(reviewer.id,batch.id,scope);const pub=await publish.publish(reviewer.id,batch.id,scope);
+ const worker=new OutboxWorker(db,materialise);
+ for(let k=0;k<10;k++){const result=await worker.once();if(result==='IDLE')break;assert.equal(result,'DELIVERED');}
+ const baseIndicator=await db.analyticalSnapshot.findUniqueOrThrow({where:{id:baseline.indicatorId}});
+ const followup=await db.analyticalSnapshot.findFirstOrThrow({where:{publicationId:pub.publicationId,definitionId:baseIndicator.definitionId,periodId:period.id,institutionId:school.id,dimensionKey:baseIndicator.dimensionKey,purpose:'DEMO'}});
+ const outcome=await outcomes.verify(verifier.id,i.id,{...vq,followupId:followup.id});
+ assert.equal(outcome.state,'VERIFIED');assert.equal(outcome.measurement.targetMet,true);assert.equal(outcome.measurement.followup,'90.000000');assert.equal(outcome.measurement.change.absoluteChange,'20.000000');
+ await assert.rejects(()=>db.outcomeVerification.update({where:{id:outcome.outcomeId},data:{conclusion:'rewrite'}}));
+ assert.equal((await outcomes.correct(verifier.id,i.id,{...common,expectedVersion:14,action:'close'})).state,'CLOSED');
+ assert.equal((await outcomes.correct(verifier.id,i.id,{...common,expectedVersion:15,action:'reopen'})).state,'IN_PROGRESS');
+ const reopened=(await exec.read(author.id,i.id,scope)).tasks[0];assert.equal(reopened.attempt,2);assert.equal(reopened.state,'PENDING');assert.equal(reopened.evidence.length,1);
+ await exec.task(author.id,i.id,task.id,{...common,expectedVersion:16,taskVersion:reopened.version,action:'start'});
+ await assert.rejects(()=>exec.task(author.id,i.id,task.id,{...common,expectedVersion:17,taskVersion:reopened.version+1,action:'complete'}),e=>e.getStatus()===409);
+ assert.equal((await outcomes.read(author.id,i.id,scope)).items.length,1);
+ const dashboard=await service.dashboard(author.id,scope);assert.equal(dashboard.total,1);assert.equal(dashboard.states.IN_PROGRESS,1);assert.equal(dashboard.estimatedApprovedCost,'800.00');assert.equal(dashboard.acceptedCurrentOutcomes,0);
  }finally{await db.$disconnect();}
 });
