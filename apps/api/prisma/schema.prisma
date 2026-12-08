@@ -364,6 +364,7 @@ model AcademicPeriod {
   curriculum CurriculumVersion @relation(fields: [curriculumId], references: [id], onDelete: Restrict)
   facts FactRevision[]
   indicatorSnapshots AnalyticalSnapshot[]
+  riskCases RiskCase[]
   @@unique([year, term, curriculumId])
 }
 model GradeReference {
