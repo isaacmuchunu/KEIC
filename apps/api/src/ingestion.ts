@@ -6,6 +6,7 @@ import {Type} from 'class-transformer';
 import {createHash} from 'node:crypto';
 import {PrismaService} from './prisma.service';
 import {ActorRequest,AccessService,AuthGuard} from './auth';
+import {contractErrors} from './domain/source-contract';
 import {parseBatchCsv} from './domain/csv';
 import {Kind,kindDomain,validatePayload,canonical,dimensions} from './domain/import-validation';
 function contractAllows(schema:unknown,kind:Kind):boolean {if(!schema||typeof schema!=='object'||Array.isArray(schema))return false;const kinds=(schema as {kinds?:unknown}).kinds;return Array.isArray(kinds)&&kinds.every(k=>typeof k==='string'&&Object.hasOwn(kindDomain,k))&&kinds.includes(kind);}
@@ -93,7 +94,7 @@ export class IngestionService {
  const observed=new Date(row.observedAt);
  if(!period||!Number.isFinite(+observed)||observed<period.startsAt||observed>=period.endsAt)errors.push('INVALID_PERIOD');
  if(kindDomain[row.kind]!==q.domain)errors.push('DOMAIN_MISMATCH');
- if(!contractAllows(batch.contract.schema,row.kind))errors.push('CONTRACT_KIND_NOT_ALLOWED');
+ errors.push(...contractErrors(batch.contract.schema,row.kind,row.payload));
  const grade=row.payload.gradeCode??row.payload.originGradeCode;
  if(period&&grade){
  const ref=await tx.gradeReference.findUnique({where:{curriculumId_code:{curriculumId:period.curriculumId,code:String(grade)}}});
