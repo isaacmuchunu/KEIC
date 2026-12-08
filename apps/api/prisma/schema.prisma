@@ -66,6 +66,7 @@ model Jurisdiction {
   boundaries JurisdictionGeometryVersion[]
   memberships InstitutionJurisdictionMembership[]
   crosswalks JurisdictionCrosswalk[]
+  indicatorSnapshots AnalyticalSnapshot[]
 }
 model Institution {
   id String @id @default(uuid())
@@ -79,6 +80,7 @@ model Institution {
   identifiers InstitutionIdentifier[]
   offeredLevels InstitutionLevel[]
   memberships InstitutionJurisdictionMembership[]
+  facts FactRevision[]
   @@index([jurisdictionId])
 }
 model Principal {
@@ -87,6 +89,8 @@ model Principal {
   issuer String @default("legacy-unconfigured")
   active Boolean @default(true)
   grants Grant[]
+  assignments RoleAssignment[]
+  @@unique([issuer, subject])
 }
 model Grant {
   id String @id @default(uuid())
@@ -348,6 +352,8 @@ model AcademicPeriod {
   endsAt DateTime
   curriculumId String
   curriculum CurriculumVersion @relation(fields: [curriculumId], references: [id], onDelete: Restrict)
+  facts FactRevision[]
+  indicatorSnapshots AnalyticalSnapshot[]
   @@unique([year, term, curriculumId])
 }
 model GradeReference {
@@ -374,4 +380,312 @@ model SeniorPathwayReference {
   code String
   name String
   @@unique([curriculumId, code])
+}
+
+enum PublicationState {
+  DRAFT
+  VALIDATED
+  APPROVED
+  PUBLISHED
+  REJECTED
+  QUARANTINED
+}
+enum BatchState {
+  RECEIVED
+  VALIDATING
+  REVIEW_REQUIRED
+  VALIDATED
+  APPROVED
+  PUBLISHED
+  REJECTED
+}
+enum IssueState {
+  OPEN
+  RESOLVED
+  REJECTED
+}
+enum CalculationType {
+  SUM
+  RATIO
+  CHANGE_RATE
+  WEIGHTED_MEAN
+  DISTINCT_COUNT
+}
+model DataSource {
+  id String @id @default(uuid())
+  code String @unique
+  name String
+  ownerRef String
+  sensitivity Sensitivity
+  allowedPurposes String[]
+  usageTerms String
+  refreshHours Int?
+  enabled Boolean @default(false)
+  contracts SourceContract[]
+  batches ImportBatch[]
+}
+model SourceContract {
+  id String @id @default(uuid())
+  sourceId String
+  source DataSource @relation(fields: [sourceId], references: [id], onDelete: Restrict)
+  version Int
+  schema Json
+  fieldClassification Json
+  precedence Int
+  approvedBy String?
+  validFrom DateTime
+  validUntil DateTime?
+  batches ImportBatch[]
+  @@unique([sourceId, version])
+  @@unique([id, sourceId])
+}
+model ImportBatch {
+  id String @id @default(uuid())
+  sourceId String
+  contractId String
+  source DataSource @relation(fields: [sourceId], references: [id], onDelete: Restrict)
+  contract SourceContract @relation(fields: [contractId, sourceId], references: [id, sourceId], onDelete: Restrict)
+  idempotencyKey String
+  artifactHash String
+  artifactRef String
+  synthetic Boolean @default(true)
+  state BatchState @default(RECEIVED)
+  submittedBy String
+  createdAt DateTime @default(now())
+  approvedBy String?
+  approvedAt DateTime?
+  records RawImportRecord[]
+  issues ValidationIssue[]
+  snapshots GovernedSnapshot[]
+  @@unique([sourceId, idempotencyKey])
+  @@index([sourceId, artifactHash])
+}
+model RawImportRecord {
+  id String @id @default(uuid())
+  batchId String
+  batch ImportBatch @relation(fields: [batchId], references: [id], onDelete: Restrict)
+  rowNumber Int
+  externalRef String?
+  payload Json
+  payloadHash String
+  issues ValidationIssue[]
+  facts FactRevision[]
+  @@unique([batchId, rowNumber])
+  @@unique([id, batchId])
+}
+model ValidationIssue {
+  id String @id @default(uuid())
+  batchId String
+  rawRecordId String?
+  batch ImportBatch @relation(fields: [batchId], references: [id], onDelete: Restrict)
+  rawRecord RawImportRecord? @relation(fields: [rawRecordId, batchId], references: [id, batchId], onDelete: Restrict)
+  ruleCode String
+  ruleVersion Int
+  reasonCode String
+  severity String
+  state IssueState @default(OPEN)
+  createdAt DateTime @default(now())
+  resolvedBy String?
+  resolvedAt DateTime?
+  resolution String?
+  corrections CorrectionRequest[]
+  @@index([batchId, state])
+}
+model GovernedSnapshot {
+  id String @id @default(uuid())
+  batchId String
+  batch ImportBatch @relation(fields: [batchId], references: [id], onDelete: Restrict)
+  externalRef String
+  observedAt DateTime
+  importedAt DateTime @default(now())
+  state PublicationState @default(DRAFT)
+  transformVersion String
+  facts FactRevision[]
+  @@unique([batchId, externalRef])
+  @@unique([id, batchId])
+}
+model FactRevision {
+  id String @id @default(uuid())
+  logicalKey String
+  revision Int
+  domain Domain
+  institutionId String
+  institution Institution @relation(fields: [institutionId], references: [id], onDelete: Restrict)
+  periodId String
+  period AcademicPeriod @relation(fields: [periodId], references: [id], onDelete: Restrict)
+  batchId String
+  snapshotId String
+  snapshot GovernedSnapshot @relation(fields: [snapshotId, batchId], references: [id, batchId], onDelete: Restrict)
+  rawRecordId String
+  rawRecord RawImportRecord @relation(fields: [rawRecordId, batchId], references: [id, batchId], onDelete: Restrict)
+  dimensionKey String
+  supersedesId String? @unique
+  supersedes FactRevision? @relation("FactHistory", fields: [supersedesId], references: [id], onDelete: Restrict)
+  successor FactRevision? @relation("FactHistory")
+  state PublicationState @default(DRAFT)
+  recordedAt DateTime @default(now())
+  enrolment EnrolmentFact?
+  attendance AttendanceFact?
+  transition TransitionFact?
+  workforce WorkforceFact?
+  competency CompetencyFact?
+  facility FacilityFact?
+  ict ICTAssetFact?
+  connectivity ConnectivityFact?
+  publicationEntries PublicationEntry[]
+  lineage AnalyticalLineage[]
+  correctionRequests CorrectionRequest[]
+  @@unique([logicalKey, revision])
+  @@unique([id, logicalKey])
+  @@index([institutionId, periodId, domain])
+}
+model CorrectionRequest {
+  id String @id @default(uuid())
+  issueId String?
+  issue ValidationIssue? @relation(fields: [issueId], references: [id], onDelete: Restrict)
+  factId String?
+  fact FactRevision? @relation(fields: [factId], references: [id], onDelete: Restrict)
+  requestedBy String
+  reason String
+  proposedChange Json
+  state IssueState @default(OPEN)
+  createdAt DateTime @default(now())
+  decidedBy String?
+  decidedAt DateTime?
+  decisionReason String?
+}
+model DataPublication {
+  id String @id @default(uuid())
+  version Int @unique
+  createdAt DateTime @default(now())
+  publishedBy String
+  synthetic Boolean @default(true)
+  entries PublicationEntry[]
+  indicators AnalyticalSnapshot[]
+}
+model PublicationEntry {
+  publicationId String
+  logicalKey String
+  factId String
+  publication DataPublication @relation(fields: [publicationId], references: [id], onDelete: Restrict)
+  fact FactRevision @relation(fields: [factId, logicalKey], references: [id, logicalKey], onDelete: Restrict)
+  @@id([publicationId, logicalKey])
+}
+model EnrolmentFact {
+  factId String @id
+  fact FactRevision @relation(fields: [factId], references: [id], onDelete: Restrict)
+  level Level
+  gradeCode String
+  sexCode String
+  count Int
+}
+model AttendanceFact {
+  factId String @id
+  fact FactRevision @relation(fields: [factId], references: [id], onDelete: Restrict)
+  gradeCode String
+  attendedDays Int
+  expectedDays Int
+}
+model TransitionFact {
+  factId String @id
+  fact FactRevision @relation(fields: [factId], references: [id], onDelete: Restrict)
+  originGradeCode String
+  destinationLevel Level
+  eligible Int
+  confirmed Int
+  unresolved Int
+}
+model WorkforceFact {
+  factId String @id
+  fact FactRevision @relation(fields: [factId], references: [id], onDelete: Restrict)
+  staffCategory String
+  learningAreaCode String?
+  measureUnit String
+  deployed Decimal @db.Decimal(14, 4)
+  required Decimal @db.Decimal(14, 4)
+}
+model CompetencyFact {
+  factId String @id
+  fact FactRevision @relation(fields: [factId], references: [id], onDelete: Restrict)
+  assessmentCode String
+  instrumentVersion String
+  gradeCode String
+  learningAreaCode String
+  competencyCode String
+  assessed Int
+  attained Int
+}
+model FacilityFact {
+  factId String @id
+  fact FactRevision @relation(fields: [factId], references: [id], onDelete: Restrict)
+  category String
+  total Int
+  usable Int
+  capacity Int?
+  occupancy Int?
+}
+model ICTAssetFact {
+  factId String @id
+  fact FactRevision @relation(fields: [factId], references: [id], onDelete: Restrict)
+  assetCategory String
+  inventory Int
+  operational Int
+  faulty Int
+}
+model ConnectivityFact {
+  factId String @id
+  fact FactRevision @relation(fields: [factId], references: [id], onDelete: Restrict)
+  connected Boolean?
+  bandwidthMbps Decimal? @db.Decimal(12, 3)
+  availableMinutes Int?
+  observedMinutes Int?
+}
+model IndicatorDefinition {
+  id String @id @default(uuid())
+  code String
+  version Int
+  domain Domain
+  calculation CalculationType
+  unit String
+  grain String
+  allowedDimensions String[]
+  formula Json
+  minCoverage Decimal? @db.Decimal(5, 2)
+  minCohort Int?
+  state PublicationState @default(DRAFT)
+  effectiveFrom DateTime
+  effectiveUntil DateTime?
+  approvedBy String?
+  snapshots AnalyticalSnapshot[]
+  @@unique([code, version])
+}
+model AnalyticalSnapshot {
+  id String @id @default(uuid())
+  definitionId String
+  definition IndicatorDefinition @relation(fields: [definitionId], references: [id], onDelete: Restrict)
+  publicationId String
+  publication DataPublication @relation(fields: [publicationId], references: [id], onDelete: Restrict)
+  jurisdictionId String
+  jurisdiction Jurisdiction @relation(fields: [jurisdictionId], references: [id], onDelete: Restrict)
+  periodId String
+  period AcademicPeriod @relation(fields: [periodId], references: [id], onDelete: Restrict)
+  dimensionKey String
+  numerator Decimal? @db.Decimal(24, 6)
+  denominator Decimal? @db.Decimal(24, 6)
+  value Decimal? @db.Decimal(24, 6)
+  reportingCount Int
+  expectedCount Int
+  suppressed Boolean @default(false)
+  unavailableReason String?
+  calculatedAt DateTime @default(now())
+  lineage AnalyticalLineage[]
+  @@unique([definitionId, publicationId, jurisdictionId, periodId, dimensionKey])
+}
+model AnalyticalLineage {
+  indicatorId String
+  factId String
+  indicator AnalyticalSnapshot @relation(fields: [indicatorId], references: [id], onDelete: Restrict)
+  fact FactRevision @relation(fields: [factId], references: [id], onDelete: Restrict)
+  transformVersion String
+  @@id([indicatorId, factId])
 }
