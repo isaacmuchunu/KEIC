@@ -21,7 +21,7 @@ async function main(){
  const from=new Date(m.validFrom),until=m.validUntil?new Date(m.validUntil):null;
  if(!Number.isFinite(+from)||until&&(!Number.isFinite(+until)||until<=from))throw Error('INVALID_INTERVAL');
  const count=await db.$transaction(async tx=>{
-  await tx.$queryRaw`SELECT pg_advisory_xact_lock(831009)::text`;
+  await tx.$queryRaw`SELECT 1 AS locked FROM pg_advisory_xact_lock(831009)`;
   const live=await tx.jurisdiction.findMany({where:{code:{startsWith:'DEMO-'},tier:{in:['COUNTY','SUBCOUNTY']}},select:{id:true,code:true,name:true,tier:true}});
   const pairs=verifyMapping(features,live,m.mappings,m.tier);
   for(const {feature:f,jurisdiction:j} of pairs){

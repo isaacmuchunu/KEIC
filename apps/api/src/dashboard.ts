@@ -1,6 +1,6 @@
 import {Controller,Post,Body,Req,UseGuards,Injectable,BadRequestException,ForbiddenException} from '@nestjs/common';
 import {ApiTags,ApiBearerAuth} from '@nestjs/swagger';
-import {Prisma,Domain} from '@prisma/client';
+import {Prisma,Domain,AcademicPeriod} from '@prisma/client';
 import {IsUUID,IsString,Length,IsInt,Min,Max,IsEnum,IsIn,IsOptional,IsArray,ArrayMinSize,ArrayMaxSize,ValidateNested} from 'class-validator';
 import {Type} from 'class-transformer';
 import {AuthGuard,ActorRequest} from './auth';
@@ -46,7 +46,8 @@ export class DashboardService{
  async trend(actor:string,q:Trend){return this.run(actor,async tx=>{
   const {points,...base}=q;
   if(points.length>8||points.some(p=>p.publicationVersion>q.publicationVersion||(p.periodId===q.periodId&&p.publicationVersion===q.publicationVersion))||new Set(points.map(p=>p.periodId+':'+p.publicationVersion)).size!==points.length)throw new BadRequestException('Invalid trend points');
-  const results=[];
+  type Report=Awaited<ReturnType<GeographicIntelligenceService['evaluate']>>;
+  const results:{period:AcademicPeriod;publicationVersion:number;statistics:Report['total'];eligibility:Report['eligibility'];support:{id:string;expected:number;reporting:number}[]}[]=[];
   for(const p of [...points,{periodId:q.periodId,publicationVersion:q.publicationVersion}]){
    const r=await this.geo.evaluate(actor,{...base,...p},tx);
    const period=await tx.academicPeriod.findUniqueOrThrow({where:{id:p.periodId}});

@@ -52,6 +52,8 @@ jobs:
       - run: node --test test/worker-integration.cjs
       - run: node --test test/advanced-intelligence-integration.cjs
       - run: node --test test/geographic-integration.cjs
+      - run: node --test test/dashboard-integration.cjs
+      - run: node --test test/boundary-integration.cjs
       - uses: actions/upload-artifact@v4
         with:
           name: reviewed-candidate-migration

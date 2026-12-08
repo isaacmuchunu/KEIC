@@ -40,3 +40,6 @@ Worker d293536 CI 48122741065 passed. Cross-domain resource ratios, draft expect
 
 ## E09 A/B
 E08 final 0c6133d CI 48123589947 passed. Scoped synthetic geographic aggregation, disjoint group partition, choropleth contract with missing/proxy geometry, accessible register and unit tests authored. See api/e09-geographic.md. Boundary ingestion/validation and dashboard composition pending.
+
+## E09 completion candidate
+54ba325 passed CI 48125792053. 7999a42 adds dashboard composition, peer distributions, trends and draft eligibility; initial CI 48126430503 failed on TS7034/TS7005 trend array typing. c302b21 adds reviewed boundary import and explicit crosswalk checks. Follow-up fixes trend type and adds dashboard/boundary database tests. Actual geoBoundaries bytes not retrieved; no verified 47 polygons or approved education subcounty mapping. Synthetic MVP source only; final CI and production acceptance outstanding. See api/e09-dashboard.md and api/e09-boundary-import.md.
