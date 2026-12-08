@@ -1,6 +1,7 @@
 const test=require('node:test');const assert=require('node:assert/strict');
 const {PrismaClient}=require('@prisma/client');const {RiskService}=require('../dist/risk');const {RiskCaseService}=require('../dist/risk-cases');const {RiskPriorityService}=require('../dist/risk-priority');const {riskWorker,RISK_HANDLER}=require('../dist/worker/risk-worker');const {DashboardService}=require('../dist/dashboard');const {GeographicIntelligenceService}=require('../dist/geographic-intelligence');
 const {RiskFeedbackService}=require('../dist/risk-feedback');
+const {AccessService}=require('../dist/auth');const {IngestionService}=require('../dist/ingestion');const {PublicationService}=require('../dist/publication');const {OutboxWorker}=require('../dist/worker/outbox');const {materialise}=require('../dist/worker/materialise');
 const db=new PrismaClient();
 test('E10 lifecycle: revision, queue, worker, assignment, independent verification and closure',async()=>{
  assert.equal(process.env.KEIC_DISPOSABLE_DB,'YES');
@@ -79,6 +80,28 @@ test('E10 lifecycle: revision, queue, worker, assignment, independent verificati
  assert.equal(overview.prioritySignals.domains[0].activeCount,1);
  assert.equal((await risk.quality(author.id,scope)).classification,'DATA_QUALITY_NOT_SUBSTANTIVE_RISK');
  assert.equal((await cases.list(author.id,{...scope,limit:10})).items.length,1);
+ const inbox=await cases.notifications(author.id,scope);
+ assert.equal(inbox.items.length,2);
+ await assert.rejects(()=>cases.markRead(reviewer.id,inbox.items[0].id,scope),e=>e.getStatus()===404);
+ await cases.markRead(author.id,inbox.items[0].id,scope);
+ assert.ok((await cases.notifications(author.id,scope)).items.find(n=>n.id===inbox.items[0].id).readAt);
+ // An unrelated learner correction advances the publication but must not drop workforce evaluation.
+ const learnerScope={domain:'LEARNERS',purpose:'DEMO'};
+ const source=await db.dataSource.findUniqueOrThrow({where:{code:'DEMO-ENROLMENT'}});
+ const contract=await db.sourceContract.findFirstOrThrow({where:{sourceId:source.id}});
+ const entry=await db.publicationEntry.findFirstOrThrow({where:{publicationId:latest.id,fact:{institutionId:school.id,periodId:c.periodId,domain:'LEARNERS',enrolment:{gradeCode:'G2',sexCode:'F'}}},include:{fact:{include:{enrolment:true}}}});
+ const payload=entry.fact.enrolment;
+ const access=new AccessService(db),ingest=new IngestionService(db,access),publish=new PublicationService(db,access);
+ const batch=await ingest.create(author.id,{...learnerScope,sourceId:source.id,contractId:contract.id,idempotencyKey:'e10-unrelated-fact-correction',rows:[{institutionId:school.id,periodId:c.periodId,kind:'ENROLMENT',observedAt:'2026-02-01T00:00:00Z',payload:{level:payload.level,gradeCode:payload.gradeCode,sexCode:payload.sexCode,count:payload.count+1}}]});
+ await ingest.validate(author.id,learnerScope,batch.id);
+ await publish.request(author.id,{...learnerScope,replacementBatchId:batch.id,factId:entry.fact.id,reason:'Synthetic unrelated correction'});
+ await publish.approve(reviewer.id,batch.id,learnerScope);
+ const newPub=await publish.publish(reviewer.id,batch.id,learnerScope);
+ assert.equal(await new OutboxWorker(db,materialise).once(),'DELIVERED');
+ assert.equal(await db.analyticalSnapshot.count({where:{publicationId:newPub.publicationId,definitionId:good.definitionId}}),0);
+ assert.equal(await worker.once(),'DELIVERED');
+ const carried=await db.riskEvaluation.findFirstOrThrow({where:{ruleVersionId:next.id,indicator:{publicationId:newPub.publicationId}}});
+ assert.equal(carried.result,'CLEAR');assert.equal(carried.observedValue.toString(),'70');
  const history=await db.riskCaseTransition.findMany({where:{caseId:c.id},orderBy:{sequence:'asc'}});
  assert.deepEqual(history.map(x=>x.sequence),[0,1,2,3,4,5,6,7,8,9]);
  }finally{delete process.env.KEIC_RISK_WORKER_PRINCIPAL_ID;await db.$disconnect();}
