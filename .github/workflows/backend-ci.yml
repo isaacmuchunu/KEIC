@@ -44,6 +44,7 @@ jobs:
       - run: pnpm db:verify
       - run: pnpm db:seed
       - run: node --test test/db-integration.cjs
+      - run: node --test test/rls-integration.cjs
       - uses: actions/upload-artifact@v4
         with:
           name: reviewed-candidate-migration

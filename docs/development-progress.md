@@ -22,3 +22,6 @@ A test connection was supplied in chat and has not been used; it is deliberately
 
 ## E06-R audit and remediation
 8dcea47 CI run 48118049526 passed all configured checks, including PostgreSQL integration. First remediation increment adds candidate MFA, temporal integrity, agency FK, immutable logs/raw inputs, synthetic opt-in and negative tests. See security/pre-e07-remediation.md. E07 remains HOLD pending acceptance.
+
+## Further E06-R increments
+6a7fc22 CI 48119037773 passed. 3219429 bounded synthetic admin and denied-request auditing; 9c8bcd2 declarative source contracts; subsequent ingestion RLS policies and tests. Latest changes await CI. Permanent migration, comprehensive DB policy, real IdP/hosted verification, geographic data, full administrative and HTTP/concurrency acceptance remain open. No E07 implementation yet.

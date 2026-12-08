@@ -41,11 +41,11 @@ class BatchQuery {
 @Injectable()
 export class IngestionService {
  constructor(private db:PrismaService,private access:AccessService){}
- private async authorize(actor:string,q:BatchQuery,id:string,permission:string){
- const batch=await this.db.importBatch.findUnique({where:{id},include:{source:true,contract:true}});
+ private async authorize(actor:string,q:BatchQuery,id:string,permission:string,tx:Prisma.TransactionClient){
+ const batch=await tx.importBatch.findUnique({where:{id},include:{source:true,contract:true}});
  if(process.env.KEIC_SYNTHETIC_IMPORTS!=='true'||process.env.NODE_ENV==='production'||!batch||batch.domain!==q.domain||batch.purpose!==q.purpose||!batch.synthetic||!batch.source.domains.includes(q.domain)||!batch.source.allowedPurposes.includes(q.purpose))throw new NotFoundException();
  const scope=await this.access.resolve(actor,q.domain,permission,q.purpose,batch.source.sensitivity);
- const records=await this.db.rawImportRecord.findMany({where:{batchId:id},select:{payload:true}});
+ const records=await tx.rawImportRecord.findMany({where:{batchId:id},select:{payload:true}});
  for(const row of records){const p=row.payload as unknown as ImportRow;if(!scope.institutionIds.includes(p.institutionId))throw new NotFoundException();}
  return batch;
  }
@@ -63,10 +63,11 @@ export class IngestionService {
  // Allowlisted payload fields prevent arbitrary personal data in this prototype.
  if(d.rows.some(row=>!contractAllows(contract.schema,row.kind)||kindDomain[row.kind]!==d.domain||validatePayload(row.kind,row.payload).includes('UNKNOWN_FIELD')))throw new BadRequestException('Invalid domain or payload field');
  const artifactHash=hash(d.rows);
- const existing=await this.db.importBatch.findUnique({where:{sourceId_idempotencyKey:{sourceId:d.sourceId,idempotencyKey:d.idempotencyKey}}});
- if(existing){if(existing.artifactHash!==artifactHash||existing.submittedBy!==actor||existing.domain!==d.domain||existing.purpose!==d.purpose||existing.contractId!==d.contractId)throw new ConflictException('Idempotency key conflict');return {id:existing.id,state:existing.state,replayed:true};}
  try {
  return await this.db.$transaction(async tx=>{
+ await tx.$queryRaw`SELECT set_config('keic.actor_id',${actor},true)`;
+ const existing=await tx.importBatch.findUnique({where:{sourceId_idempotencyKey:{sourceId:d.sourceId,idempotencyKey:d.idempotencyKey}}});
+ if(existing){if(existing.artifactHash!==artifactHash||existing.submittedBy!==actor||existing.domain!==d.domain||existing.purpose!==d.purpose||existing.contractId!==d.contractId)throw new ConflictException('Idempotency key conflict');return {id:existing.id,state:existing.state,replayed:true};}
  const batch=await tx.importBatch.create({data:{sourceId:d.sourceId,contractId:d.contractId,idempotencyKey:d.idempotencyKey,artifactHash,artifactRef:'inline-json:'+artifactHash,synthetic:true,submittedBy:actor,domain:d.domain,purpose:d.purpose}});
  await tx.rawImportRecord.createMany({data:d.rows.map((row,i)=>({batchId:batch.id,rowNumber:i+1,payload:JSON.parse(canonical(row)) as Prisma.InputJsonValue,payloadHash:hash(row)}))});
  await tx.auditEvent.create({data:{actor,action:'import.received',target:batch.id,detail:{count:d.rows.length,domain:d.domain,purpose:d.purpose}}});
@@ -75,14 +76,18 @@ export class IngestionService {
  }catch(e){if(e instanceof Prisma.PrismaClientKnownRequestError&&e.code==='P2002')throw new ConflictException('Concurrent import; retry with same key');throw e;}
  }
  async status(actor:string,q:BatchQuery,id:string){
- const batch=await this.authorize(actor,q,id,'import:read');
- await this.access.audit(actor,'import.read',id,{purpose:q.purpose,domain:q.domain});
- return {id:batch.id,state:batch.state,createdAt:batch.createdAt,synthetic:true,issues:await this.db.validationIssue.findMany({where:{batchId:id},select:{id:true,rawRecordId:true,reasonCode:true,severity:true,state:true},take:500})};
+ return this.db.$transaction(async tx=>{
+ await tx.$queryRaw`SELECT set_config('keic.actor_id',${actor},true)`;
+ const batch=await this.authorize(actor,q,id,'import:read',tx);
+ await tx.auditEvent.create({data:{actor,action:'import.read',target:id,detail:{purpose:q.purpose,domain:q.domain}}});
+ return {id:batch.id,state:batch.state,createdAt:batch.createdAt,synthetic:true,issues:await tx.validationIssue.findMany({where:{batchId:id},select:{id:true,rawRecordId:true,reasonCode:true,severity:true,state:true},take:500})};
+ });
  }
  async validate(actor:string,q:BatchQuery,id:string){
- const batch=await this.authorize(actor,q,id,'import:validate');
- if(!batch.source.enabled||!batch.contract.approvedBy||batch.contract.validFrom>new Date()||(batch.contract.validUntil&&batch.contract.validUntil<=new Date()))throw new ForbiddenException();
  return this.db.$transaction(async tx=>{
+ await tx.$queryRaw`SELECT set_config('keic.actor_id',${actor},true)`;
+ const batch=await this.authorize(actor,q,id,'import:validate',tx);
+ if(!batch.source.enabled||!batch.contract.approvedBy||batch.contract.validFrom>new Date()||(batch.contract.validUntil&&batch.contract.validUntil<=new Date()))throw new ForbiddenException();
  const changed=await tx.importBatch.updateMany({where:{id,state:'RECEIVED'},data:{state:'VALIDATING'}});
  if(changed.count!==1)throw new ConflictException('Batch cannot be validated in current state');
  const rows=await tx.rawImportRecord.findMany({where:{batchId:id},orderBy:{rowNumber:'asc'}});
