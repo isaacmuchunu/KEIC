@@ -6,7 +6,8 @@ import {IntelligenceController} from './intelligence';
 import {RegistryController} from './registry';
 import {AcademicController,SourceController} from './reference';
 import {IngestionController,IngestionService} from './ingestion';
+import {AdminController} from './admin';
 @Controller('health')
 class HealthController {@Get() health(){return {status:'ok'};}}
-@Module({controllers:[HealthController,IdentityController,RegistryController,IntelligenceController,AcademicController,SourceController,IngestionController],providers:[PrismaService,AuthGuard,AccessService,IngestionService]})
+@Module({controllers:[HealthController,IdentityController,RegistryController,IntelligenceController,AcademicController,SourceController,IngestionController,AdminController],providers:[PrismaService,AuthGuard,AccessService,IngestionService]})
 export class AppModule {}
