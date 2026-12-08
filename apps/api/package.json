@@ -8,9 +8,11 @@
     "start": "node dist/main.js",
     "prisma:generate": "prisma generate",
     "prisma:migrate": "prisma migrate dev",
-    "test": "node --test test/*.test.cjs",
+    "test": "pnpm build && node --test test/*.test.cjs",
     "db:capabilities": "node scripts/db-capabilities.cjs",
-    "prisma:validate": "prisma validate"
+    "prisma:validate": "prisma validate",
+    "db:verify": "node scripts/verify-db.cjs",
+    "db:seed": "node scripts/seed.cjs"
   },
   "dependencies": {
     "@nestjs/common": "^10.4.0",

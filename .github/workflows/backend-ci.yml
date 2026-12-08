@@ -1,0 +1,48 @@
+name: Backend CI
+on:
+  push:
+  pull_request:
+permissions:
+  contents: read
+jobs:
+  verify:
+    runs-on: ubuntu-latest
+    services:
+      postgres:
+        image: postgres:16
+        env:
+          POSTGRES_USER: keic
+          POSTGRES_PASSWORD: ci_only
+          POSTGRES_DB: keic_ci
+        ports:
+          - 5432:5432
+        options: >-
+          --health-cmd "pg_isready -U keic"
+          --health-interval 5s
+          --health-timeout 5s
+          --health-retries 10
+    defaults:
+      run:
+        working-directory: apps/api
+    env:
+      DATABASE_URL: postgresql://keic:ci_only@localhost:5432/keic_ci
+      KEIC_DISPOSABLE_DB: 'YES'
+    steps:
+      - uses: actions/checkout@v4
+      - uses: pnpm/action-setup@v4
+        with:
+          version: 9
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 22
+      - run: pnpm install --no-frozen-lockfile
+      - run: pnpm prisma:validate
+      - run: pnpm prisma:generate
+      - run: pnpm test
+      - run: pnpm db:capabilities
+      - run: pnpm db:verify
+      - run: pnpm db:seed
+      - uses: actions/upload-artifact@v4
+        with:
+          name: reviewed-candidate-migration
+          path: apps/api/prisma/migrations/
