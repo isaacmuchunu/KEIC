@@ -34,3 +34,6 @@ E07 378fe51 CI 48121001295 passed. Added deterministic decimal analytical kernel
 
 ## E08-G
 Baseline b1731ff CI 48121967980 passed. PostgreSQL leased outbox worker, deterministic dependency plans, purpose-separated draft analytical snapshots and lineage, retry/dead-letter and integration tests authored. See algorithms/e08-worker.md. New CI pending; owner-role disposable synthetic only.
+
+## E08 completion increment
+Worker d293536 CI 48122741065 passed. Cross-domain resource ratios, draft expected-cell completeness, temporal comparison/decomposition and source freshness implemented as synthetic institution-scoped endpoints. Exact publication on-demand evaluation is fallback for unchanged groups. See algorithms/e08-completion.md. Tests authored; production gates remain open.
