@@ -6,6 +6,7 @@ import {Type} from 'class-transformer';
 import {createHash} from 'node:crypto';
 import {PrismaService} from './prisma.service';
 import {ActorRequest,AccessService,AuthGuard} from './auth';
+import {parseBatchCsv} from './domain/csv';
 import {Kind,kindDomain,validatePayload,canonical,dimensions} from './domain/import-validation';
 function contractAllows(schema:unknown,kind:Kind):boolean {if(!schema||typeof schema!=='object'||Array.isArray(schema))return false;const kinds=(schema as {kinds?:unknown}).kinds;return Array.isArray(kinds)&&kinds.every(k=>typeof k==='string'&&Object.hasOwn(kindDomain,k))&&kinds.includes(kind);}
 const hash=(v:unknown)=>createHash('sha256').update(canonical(v)).digest('hex');
@@ -23,6 +24,14 @@ class CreateBatch {
  @IsString() @Length(1,80) purpose:string;
  @IsString() @Length(8,120) idempotencyKey:string;
  @IsArray() @ArrayMinSize(1) @ArrayMaxSize(500) @ValidateNested({each:true}) @Type(()=>ImportRow) rows:ImportRow[];
+}
+class CsvBatch {
+ @IsUUID() sourceId:string;
+ @IsUUID() contractId:string;
+ @IsEnum(Domain) domain:Domain;
+ @IsString() @Length(1,80) purpose:string;
+ @IsString() @Length(8,120) idempotencyKey:string;
+ @IsString() @Length(1,180000) csv:string;
 }
 class BatchQuery {
  @IsEnum(Domain) domain:Domain;
@@ -48,6 +57,7 @@ export class IngestionService {
  const contract=await this.db.sourceContract.findUnique({where:{id:d.contractId}});
  const now=new Date();
  if(!contract||contract.sourceId!==source.id||!contract.approvedBy||contract.validFrom>now||(contract.validUntil&&contract.validUntil<=now))throw new BadRequestException('Invalid source contract');
+ if(d.rows.length<1||d.rows.length>500)throw new BadRequestException('Invalid batch size');
  if(d.rows.some(row=>!scope.institutionIds.includes(row.institutionId)))throw new ForbiddenException();
  // Allowlisted payload fields prevent arbitrary personal data in this prototype.
  if(d.rows.some(row=>!contractAllows(contract.schema,row.kind)||kindDomain[row.kind]!==d.domain||validatePayload(row.kind,row.payload).includes('UNKNOWN_FIELD')))throw new BadRequestException('Invalid domain or payload field');
@@ -108,6 +118,11 @@ export class IngestionService {
 export class IngestionController {
  constructor(private service:IngestionService){}
  @Post() create(@Req() r:ActorRequest,@Body() d:CreateBatch){return this.service.create(r.actor,d);}
+ @Post('csv') csv(@Req() r:ActorRequest,@Body() d:CsvBatch){
+ let rows:ImportRow[];
+ try{rows=parseBatchCsv(d.csv) as ImportRow[];}catch{throw new BadRequestException('Invalid CSV format');}
+ const {csv,...metadata}=d;return this.service.create(r.actor,{...metadata,rows});
+ }
  @Get(':id') status(@Req() r:ActorRequest,@Param('id',ParseUUIDPipe) id:string,@Query() q:BatchQuery){return this.service.status(r.actor,q,id);}
  @Post(':id/validate') validate(@Req() r:ActorRequest,@Param('id',ParseUUIDPipe) id:string,@Body() q:BatchQuery){return this.service.validate(r.actor,q,id);}
 }
