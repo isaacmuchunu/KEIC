@@ -12,7 +12,9 @@
     "db:capabilities": "node scripts/db-capabilities.cjs",
     "prisma:validate": "prisma validate",
     "db:verify": "node scripts/verify-db.cjs",
-    "db:seed": "node scripts/seed.cjs"
+    "db:seed": "node scripts/seed.cjs",
+    "worker:start": "node dist/worker/main.js",
+    "worker:once": "node dist/worker/main.js --once"
   },
   "dependencies": {
     "@nestjs/common": "^10.4.0",

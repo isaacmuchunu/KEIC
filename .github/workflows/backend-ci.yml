@@ -29,6 +29,7 @@ jobs:
       KEIC_DISPOSABLE_DB: 'YES'
       KEIC_SYNTHETIC_IMPORTS: 'true'
       KEIC_SYNTHETIC_PUBLICATION: 'true'
+      KEIC_SYNTHETIC_WORKER: 'true'
     steps:
       - uses: actions/checkout@v4
       - uses: pnpm/action-setup@v4
@@ -48,6 +49,7 @@ jobs:
       - run: node --test test/rls-integration.cjs
       - run: node --test test/publication-integration.cjs
       - run: node --test test/analytics-integration.cjs
+      - run: node --test test/worker-integration.cjs
       - uses: actions/upload-artifact@v4
         with:
           name: reviewed-candidate-migration

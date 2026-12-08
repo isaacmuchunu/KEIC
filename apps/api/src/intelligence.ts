@@ -15,9 +15,9 @@ class MetricQuery{
  @IsString() @Length(1,80) metric:string;
  @IsOptional() @IsString() @Length(2,2000) dimensions?:string;
 }
-const factInclude={enrolment:true,attendance:true,transition:true,workforce:true,competency:true,facility:true,ict:true,connectivity:true,snapshot:{include:{batch:{include:{source:true}}}}} satisfies Prisma.FactRevisionInclude;
+export const factInclude={enrolment:true,attendance:true,transition:true,workforce:true,competency:true,facility:true,ict:true,connectivity:true,snapshot:{include:{batch:{include:{source:true}}}}} satisfies Prisma.FactRevisionInclude;
 type Fact=Prisma.FactRevisionGetPayload<{include:typeof factInclude}>;
-function toFact(f:Fact):AnalyticalFact{
+export function toFact(f:Fact):AnalyticalFact{
  const variants=[['ENROLMENT',f.enrolment],['ATTENDANCE',f.attendance],['TRANSITION',f.transition],['WORKFORCE',f.workforce],['COMPETENCY',f.competency],['FACILITY',f.facility],['ICT_ASSET',f.ict],['CONNECTIVITY',f.connectivity]] as const;
  const present=variants.filter(v=>v[1]!==null);
  if(present.length!==1)throw new ServiceUnavailableException('Fact subtype integrity error');

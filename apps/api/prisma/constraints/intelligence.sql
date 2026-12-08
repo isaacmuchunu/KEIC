@@ -16,3 +16,7 @@ ALTER TABLE "IndicatorDefinition" ADD CHECK ("version" > 0 AND ("minCoverage" IS
 ALTER TABLE "AnalyticalSnapshot" ADD CHECK ("reportingCount" >= 0 AND "expectedCount" >= "reportingCount" AND (NOT suppressed OR (value IS NULL AND numerator IS NULL AND denominator IS NULL)));
 -- Cross-table domain/type, history continuity, publication state and lineage consistency
 -- must be enforced by transactional services and reviewed DB triggers before pilot.
+
+-- Materialised analytical snapshots and their existing lineage cannot be rewritten.
+CREATE TRIGGER keic_analytical_snapshot_immutable BEFORE UPDATE OR DELETE ON "AnalyticalSnapshot" FOR EACH ROW EXECUTE FUNCTION keic_immutable_record();
+CREATE TRIGGER keic_analytical_lineage_immutable BEFORE UPDATE OR DELETE ON "AnalyticalLineage" FOR EACH ROW EXECUTE FUNCTION keic_immutable_record();

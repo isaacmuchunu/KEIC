@@ -420,6 +420,7 @@ enum CalculationType {
   CHANGE_RATE
   WEIGHTED_MEAN
   DISTINCT_COUNT
+  POSITIVE_GAP
 }
 model DataSource {
   id String @id @default(uuid())
@@ -702,7 +703,9 @@ model AnalyticalSnapshot {
   institutionId String?
   institution Institution? @relation(fields: [institutionId], references: [id], onDelete: Restrict)
   scopeKey String @default("LEGACY_UNRESOLVED")
-  @@unique([definitionId, publicationId, scopeKey, periodId, dimensionKey])
+  purpose String @default("UNRESOLVED")
+  resultMetadata Json?
+  @@unique([definitionId, publicationId, scopeKey, periodId, dimensionKey, purpose])
 }
 model AnalyticalLineage {
   indicatorId String

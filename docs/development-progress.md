@@ -31,3 +31,6 @@ Baseline 0e7729a CI 48119872016 passed. 99c871d adds independent approval, corre
 
 ## E08 A–F
 E07 378fe51 CI 48121001295 passed. Added deterministic decimal analytical kernel, 15 draft metric strategies, scoped synthetic institutional evaluation endpoint and unit tests. See algorithms/e08-kernel.md. E08-G/H and production gates remain open; new CI not yet verified.
+
+## E08-G
+Baseline b1731ff CI 48121967980 passed. PostgreSQL leased outbox worker, deterministic dependency plans, purpose-separated draft analytical snapshots and lineage, retry/dead-letter and integration tests authored. See algorithms/e08-worker.md. New CI pending; owner-role disposable synthetic only.
