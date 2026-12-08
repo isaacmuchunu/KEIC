@@ -76,6 +76,7 @@ export class InterventionService{
   if(!Number.isFinite(+deadline)||deadline<=now||!Array.isArray(q.milestones)||!q.milestones.length||q.milestones.length>20||q.milestones.some(m=>!Number.isFinite(+new Date(m.dueAt))||new Date(m.dueAt)<=now||new Date(m.dueAt)>deadline||m.title.trim().length<3))throw new BadRequestException('Invalid milestone or deadline');
   const estimatedCost=new Prisma.Decimal(q.estimatedCost),targetValue=new Prisma.Decimal(q.targetValue);
   if(!estimatedCost.isFinite()||estimatedCost.lt(0)||estimatedCost.decimalPlaces()>2||estimatedCost.gte('10000000000000000')||!targetValue.isFinite()||targetValue.lt(0)||targetValue.decimalPlaces()>6||targetValue.gte('1000000000000000000')||!['HIGHER','LOWER'].includes(q.targetDirection))throw new BadRequestException('Invalid cost or target');
+  if((['LT','LTE'].includes(e.ruleVersion.operator)&&q.targetDirection!=='HIGHER')||(['GT','GTE'].includes(e.ruleVersion.operator)&&q.targetDirection!=='LOWER')||e.ruleVersion.operator==='EQ')throw new BadRequestException('Target direction must address the breached condition');
   if(q.targetDirection==='HIGHER'?!targetValue.gt(e.indicator.value):!targetValue.lt(e.indicator.value))throw new BadRequestException('Target must improve on baseline in chosen direction');
   return {authorId:actor,title:q.title.trim(),rationale:q.rationale.trim(),expectedOutcome:q.expectedOutcome.trim(),estimatedCost,currency:'KES',targetValue,targetDirection:q.targetDirection,evidenceEvaluationId:e.id,actionPlan:{milestones:q.milestones.map((m,index)=>({key:index+1,title:m.title.trim(),dueAt:new Date(m.dueAt).toISOString()}))}};
  }
@@ -109,7 +110,7 @@ export class InterventionService{
   if(i.version!==q.expectedVersion)throw new ConflictException('Stale intervention version');
   if(q.action==='review'?actor===p.authorId:actor!==p.authorId)throw new ForbiddenException('Independent review / proposal owner required');
   if(q.action!=='cancel'&&c.state!=='VERIFIED')throw new ConflictException('Case no longer verified');
-  if(q.action==='submit'&&(!i.deadline||i.deadline<=new Date()))throw new ConflictException('Proposal deadline expired');
+  if(q.action==='submit'&&(!i.deadline||i.deadline<=new Date()||(p.actionPlan as {milestones:{dueAt:string}[]}).milestones.some(m=>new Date(m.dueAt)<=new Date())))throw new ConflictException('Proposal deadline expired');
   if(q.action==='submit'&&i.state==='REVISION_REQUIRED'&&p.decisions.length)throw new ConflictException('New proposal revision required');
   let next:InterventionState;try{next=interventionNext(i.state,q.action);}catch{throw new ConflictException('Invalid intervention transition');}
   return this.transition(tx,id,i.version,i.state,next,q.action,actor,q.rationale);
