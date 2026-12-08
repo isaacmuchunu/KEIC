@@ -847,6 +847,9 @@ model RiskCase {
   institutionId String?
   institution Institution? @relation(fields: [institutionId], references: [id], onDelete: Restrict)
   dimensionKey String
+  periodId String?
+  reviewDueAt DateTime?
+  escalationLevel Int @default(0)
   ownerId String?
   owner Principal? @relation("CaseOwner", fields: [ownerId], references: [id], onDelete: Restrict)
   severity RiskSeverity

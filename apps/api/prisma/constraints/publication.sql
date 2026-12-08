@@ -37,9 +37,17 @@ CREATE TRIGGER keic_risk_transition_immutable BEFORE UPDATE OR DELETE ON "RiskCa
 ALTER TABLE "RiskRuleVersion" ADD CONSTRAINT "risk_independent_approval" CHECK (state <> 'APPROVED' OR ("createdBy" <> 'UNRESOLVED' AND "approvedBy" <> "createdBy" AND "approvalRationale" IS NOT NULL AND length(trim("approvalRationale")) >= 5));
 CREATE FUNCTION keic_risk_rule_frozen() RETURNS trigger LANGUAGE plpgsql AS $$
 BEGIN
- IF OLD.state='APPROVED' THEN RAISE EXCEPTION 'approved rule is immutable' USING ERRCODE='23514'; END IF;
+ IF OLD.state IN ('APPROVED','RETIRED') THEN
+  IF TG_OP='DELETE' THEN RAISE EXCEPTION 'approved rule is immutable' USING ERRCODE='23514'; END IF;
+  IF OLD.state='APPROVED' AND NEW.state='RETIRED' AND NEW."effectiveUntil">OLD."effectiveFrom" AND (to_jsonb(NEW)-'state'-'effectiveUntil')=(to_jsonb(OLD)-'state'-'effectiveUntil') THEN RETURN NEW; END IF;
+  RAISE EXCEPTION 'approved rule is immutable' USING ERRCODE='23514';
+ END IF;
  IF TG_OP='DELETE' THEN RETURN OLD; END IF;
  RETURN NEW;
 END $$;
 CREATE TRIGGER keic_approved_risk_rule_immutable BEFORE UPDATE OR DELETE ON "RiskRuleVersion" FOR EACH ROW EXECUTE FUNCTION keic_risk_rule_frozen();
 CREATE TRIGGER keic_risk_family_immutable BEFORE UPDATE OR DELETE ON "RiskRule" FOR EACH ROW EXECUTE FUNCTION keic_immutable_record();
+
+CREATE UNIQUE INDEX keic_risk_one_approved ON "RiskRuleVersion" ("ruleId") WHERE state='APPROVED';
+CREATE UNIQUE INDEX keic_risk_one_draft ON "RiskRuleVersion" ("ruleId") WHERE state='DRAFT';
+ALTER TABLE "RiskCase" ADD CHECK ("escalationLevel" BETWEEN 0 AND 3);
