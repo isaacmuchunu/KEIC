@@ -37,3 +37,6 @@ Baseline b1731ff CI 48121967980 passed. PostgreSQL leased outbox worker, determi
 
 ## E08 completion increment
 Worker d293536 CI 48122741065 passed. Cross-domain resource ratios, draft expected-cell completeness, temporal comparison/decomposition and source freshness implemented as synthetic institution-scoped endpoints. Exact publication on-demand evaluation is fallback for unchanged groups. See algorithms/e08-completion.md. Tests authored; production gates remain open.
+
+## E09 A/B
+E08 final 0c6133d CI 48123589947 passed. Scoped synthetic geographic aggregation, disjoint group partition, choropleth contract with missing/proxy geometry, accessible register and unit tests authored. See api/e09-geographic.md. Boundary ingestion/validation and dashboard composition pending.

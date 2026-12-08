@@ -8,8 +8,9 @@ import {AcademicController,SourceController} from './reference';
 import {IngestionController,IngestionService} from './ingestion';
 import {PublicationController,PublicationService} from './publication';
 import {AdvancedIntelligenceController,AdvancedIntelligenceService} from './advanced-intelligence';
+import {GeographicIntelligenceController,GeographicIntelligenceService} from './geographic-intelligence';
 import {AdminController} from './admin';
 @Controller('health')
 class HealthController {@Get() health(){return {status:'ok'};}}
-@Module({controllers:[HealthController,IdentityController,RegistryController,IntelligenceController,AcademicController,SourceController,IngestionController,AdminController,PublicationController,AdvancedIntelligenceController],providers:[PrismaService,AuthGuard,AccessService,IngestionService,PublicationService,IntelligenceService,AdvancedIntelligenceService]})
+@Module({controllers:[HealthController,IdentityController,RegistryController,IntelligenceController,AcademicController,SourceController,IngestionController,AdminController,PublicationController,AdvancedIntelligenceController,GeographicIntelligenceController],providers:[PrismaService,AuthGuard,AccessService,IngestionService,PublicationService,IntelligenceService,AdvancedIntelligenceService,GeographicIntelligenceService]})
 export class AppModule {}
