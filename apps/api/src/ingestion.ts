@@ -7,6 +7,7 @@ import {createHash} from 'node:crypto';
 import {PrismaService} from './prisma.service';
 import {ActorRequest,AccessService,AuthGuard} from './auth';
 import {Kind,kindDomain,validatePayload,canonical,dimensions} from './domain/import-validation';
+function contractAllows(schema:unknown,kind:Kind):boolean {if(!schema||typeof schema!=='object'||Array.isArray(schema))return false;const kinds=(schema as {kinds?:unknown}).kinds;return Array.isArray(kinds)&&kinds.every(k=>typeof k==='string'&&Object.hasOwn(kindDomain,k))&&kinds.includes(kind);}
 const hash=(v:unknown)=>createHash('sha256').update(canonical(v)).digest('hex');
 class ImportRow {
  @IsUUID() institutionId:string;
@@ -49,7 +50,7 @@ export class IngestionService {
  if(!contract||contract.sourceId!==source.id||!contract.approvedBy||contract.validFrom>now||(contract.validUntil&&contract.validUntil<=now))throw new BadRequestException('Invalid source contract');
  if(d.rows.some(row=>!scope.institutionIds.includes(row.institutionId)))throw new ForbiddenException();
  // Allowlisted payload fields prevent arbitrary personal data in this prototype.
- if(d.rows.some(row=>kindDomain[row.kind]!==d.domain||validatePayload(row.kind,row.payload).includes('UNKNOWN_FIELD')))throw new BadRequestException('Invalid domain or payload field');
+ if(d.rows.some(row=>!contractAllows(contract.schema,row.kind)||kindDomain[row.kind]!==d.domain||validatePayload(row.kind,row.payload).includes('UNKNOWN_FIELD')))throw new BadRequestException('Invalid domain or payload field');
  const artifactHash=hash(d.rows);
  const existing=await this.db.importBatch.findUnique({where:{sourceId_idempotencyKey:{sourceId:d.sourceId,idempotencyKey:d.idempotencyKey}}});
  if(existing){if(existing.artifactHash!==artifactHash||existing.submittedBy!==actor||existing.domain!==d.domain||existing.purpose!==d.purpose||existing.contractId!==d.contractId)throw new ConflictException('Idempotency key conflict');return {id:existing.id,state:existing.state,replayed:true};}
@@ -82,6 +83,7 @@ export class IngestionService {
  const observed=new Date(row.observedAt);
  if(!period||!Number.isFinite(+observed)||observed<period.startsAt||observed>=period.endsAt)errors.push('INVALID_PERIOD');
  if(kindDomain[row.kind]!==q.domain)errors.push('DOMAIN_MISMATCH');
+ if(!contractAllows(batch.contract.schema,row.kind))errors.push('CONTRACT_KIND_NOT_ALLOWED');
  const grade=row.payload.gradeCode??row.payload.originGradeCode;
  if(period&&grade){
  const ref=await tx.gradeReference.findUnique({where:{curriculumId_code:{curriculumId:period.curriculumId,code:String(grade)}}});

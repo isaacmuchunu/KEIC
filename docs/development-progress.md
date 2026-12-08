@@ -10,12 +10,12 @@ Living engineering record. Do not store chat secrets or actual source data here.
 
 - 0797fe4: E02-C: versioned rules/evaluations, deduplicated risk cases, intervention proposals/decisions/tasks/evidence, outcome verification, notifications/outbox and pure workflow transition policies; schema and SQL constraints authored, not executed.
 
-- ca1dd29: E02-D disposable PostgreSQL CI, candidate migration generator, synthetic county/grade registry and workflow tests. Execution not confirmed.
+- ca1dd29: E02-D disposable PostgreSQL CI, candidate migration generator, synthetic county/grade registry and workflow tests. Verified at 900debb in GitHub Actions run 48117530367: schema, build, tests, generated migration deployment, seed and artifact upload all passed on disposable PostgreSQL 16.
 - f25a873: E03/E04 issuer-aware authentication, full assignment lookup, current scheme-based registry reads and legacy intelligence disabled. Delegation, historical policy, registry mutations and RLS pending.
-- E05/E06: academic and source catalogue reads, domain-specific source gating, bounded synthetic JSON ingestion, idempotency, typed validation and quarantine issues. No publication, CSV upload or live source integration yet.
+- 900debb: E05/E06: academic and source catalogue reads, domain-specific source gating, bounded synthetic JSON ingestion, idempotency, typed validation and quarantine issues. No publication, CSV upload or live source integration yet.
 
 ## Next
-Resolve CI validation/build/migration issues, complete E02-D negative tests and synthetic fixtures, then close remaining E03–E06 gaps before E07 correction and publication services. No real records or legacy grants.
+Hardening increment adds synthetic school-specific identity/source fixtures, contract kind allowlist and disposable database integration tests. New tests awaiting CI. Remaining E03–E06 work: full source schemas/CSV, provisioning, historical scope, temporal constraints and database RLS; E07 correction/publication follows. No real records or legacy grants.
 
 ## Verification and blockers
-A test connection was supplied in chat and has not been used; it is deliberately not stored here. Hosted DB capability, Prisma validation, TypeScript build, migrations and live integration remain unverified unless separately recorded with actual test evidence. Rotate shared credentials before non-test use. No production data until source agreements, approved thresholds, education jurisdiction register, OIDC/MFA, DPIA, disclosure controls and security acceptance.
+A test connection was supplied in chat and has not been used; it is deliberately not stored here. Hosted DB capability remains unverified. Disposable CI verification recorded above; subsequent commits require new verification. Rotate shared credentials before non-test use. No production data until source agreements, approved thresholds, education jurisdiction register, OIDC/MFA, DPIA, disclosure controls and security acceptance.

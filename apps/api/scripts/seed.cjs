@@ -20,5 +20,20 @@ const counties=['Mombasa','Kwale','Kilifi','Tana River','Lamu','Taita Taveta','G
  const curriculum=await tx.curriculumVersion.upsert({where:{code:'DEMO-CBE'},update:{},create:{code:'DEMO-CBE',name:'Synthetic curriculum reference',sourceRef:'synthetic fixture',validFrom:from}});
  for(const [i,code] of ['PP1','PP2',...Array.from({length:12},(_,i)=>'G'+(i+1))].entries())await tx.gradeReference.upsert({where:{curriculumId_code:{curriculumId:curriculum.id,code}},update:{},create:{curriculumId:curriculum.id,code,sequence:i+1,level:i<2?'PRE_PRIMARY':i<8?'PRIMARY':i<11?'JUNIOR':'SENIOR'}});
  await tx.academicPeriod.upsert({where:{code:'DEMO-2026-T1'},update:{},create:{code:'DEMO-2026-T1',year:2026,term:1,startsAt:from,endsAt:new Date('2026-04-01T00:00:00Z'),curriculumId:curriculum.id}});
- });console.log('Synthetic registry seeded; no actual geographic boundaries or user grants.');
+ const second=await tx.institution.upsert({where:{code:'DEMO-SCHOOL-002'},update:{},create:{code:'DEMO-SCHOOL-002',name:'Demonstration school 002',jurisdictionId:sub.id,level:'PRIMARY'}});
+ await tx.institutionJurisdictionMembership.upsert({where:{institutionId_authorityScheme_validFrom:{institutionId:second.id,authorityScheme:'DEMO',validFrom:from}},update:{},create:{institutionId:second.id,jurisdictionId:sub.id,authorityScheme:'DEMO',sourceRef:'synthetic fixture',validFrom:from}});
+ await tx.institutionLevel.upsert({where:{institutionId_level_validFrom:{institutionId:second.id,level:'PRIMARY',validFrom:from}},update:{},create:{institutionId:second.id,level:'PRIMARY',validFrom:from}});
+ const org=await tx.organisation.upsert({where:{code:'DEMO-MOE'},update:{},create:{code:'DEMO-MOE',name:'Synthetic ministry'}});
+ const role=await tx.accessRole.upsert({where:{organisationId_code_version:{organisationId:org.id,code:'DEMO-HOI',version:1}},update:{},create:{organisationId:org.id,code:'DEMO-HOI',name:'Synthetic institution officer'}});
+ for(const code of ['registry:read','academic:read','source:read','import:create','import:read','import:validate']){
+ const p=await tx.permission.upsert({where:{code},update:{},create:{code,description:code}});
+ await tx.rolePermission.upsert({where:{roleId_permissionId:{roleId:role.id,permissionId:p.id}},update:{},create:{roleId:role.id,permissionId:p.id}});
+ }
+ const principal=await tx.principal.upsert({where:{subject:'demo-hoi-001'},update:{},create:{subject:'demo-hoi-001',issuer:'https://keic.invalid/test',active:true}});
+ let a=await tx.roleAssignment.findFirst({where:{principalId:principal.id,roleId:role.id,institutionId:school.id}});
+ if(!a)a=await tx.roleAssignment.create({data:{principalId:principal.id,organisationId:org.id,roleId:role.id,institutionId:school.id,authorityScheme:'DEMO',validFrom:from,grantedBy:'fixture'}});
+ await tx.domainEntitlement.upsert({where:{assignmentId_domain_purpose_sensitivity:{assignmentId:a.id,domain:'LEARNERS',purpose:'DEMO',sensitivity:'INTERNAL'}},update:{},create:{assignmentId:a.id,domain:'LEARNERS',purpose:'DEMO',sensitivity:'INTERNAL'}});
+ const source=await tx.dataSource.upsert({where:{code:'DEMO-ENROLMENT'},update:{},create:{code:'DEMO-ENROLMENT',name:'Synthetic enrolment',ownerRef:'fixture',sensitivity:'INTERNAL',allowedPurposes:['DEMO'],domains:['LEARNERS'],usageTerms:'Synthetic only',enabled:true}});
+ await tx.sourceContract.upsert({where:{sourceId_version:{sourceId:source.id,version:1}},update:{},create:{sourceId:source.id,version:1,schema:{kinds:['ENROLMENT']},fieldClassification:{},precedence:1,approvedBy:'fixture',validFrom:from}});
+ });console.log('Synthetic registry and non-login authorization fixture seeded.');
 })().catch(()=>{console.error('Synthetic seed failed');process.exitCode=1;}).finally(()=>db.$disconnect());
