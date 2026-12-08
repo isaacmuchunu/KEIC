@@ -54,3 +54,6 @@ E09 final 7891a50 passed CI 48127247157. Added synthetic deterministic threshold
 Anomaly baseline b2c6dcd CI 48135635519 passed; case/rule lifecycle 52aa7ea CI 48136188037 passed. 8b47668 and aa02bb9 add worker and geographic queue, exact-manifest fallback, rule activation and quality queue. CI 48136471841 failed duplicate schema back-reference, corrected. Full lifecycle integration suite authored. No real-data operational acceptance, official rule thresholds or anomaly calibration. See api/e10-case-management.md, api/e10-worker-priority.md.
 
 E10 full operations baseline a299142 CI 48136978921 passed. Independent evaluation feedback and scoped in-app inbox plus unchanged-group fallback integration test committed in final refinement. See api/e10-completion.md. Final CI pending; synthetic only.
+
+## E11-A–F
+E10 final 277f700 CI 48137531400 passed. Synthetic intervention recommendation, versioned proposal, review, technical/financial approval and authority/cost checks committed. See api/e11-interventions.md. Task execution/outcomes and integration verification pending.

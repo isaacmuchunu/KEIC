@@ -54,3 +54,10 @@ ALTER TABLE "RiskCase" ADD CHECK ("escalationLevel" BETWEEN 0 AND 3);
 
 ALTER TABLE "RiskEvaluationFeedback" ADD CHECK (length(trim(rationale))>=5 AND length(trim("evidenceRef"))>=3);
 CREATE TRIGGER keic_risk_feedback_immutable BEFORE UPDATE OR DELETE ON "RiskEvaluationFeedback" FOR EACH ROW EXECUTE FUNCTION keic_immutable_record();
+
+-- E11 versioned proposals, decisions and transitions are append-only.
+CREATE TRIGGER keic_intervention_proposal_immutable BEFORE UPDATE OR DELETE ON "InterventionProposal" FOR EACH ROW EXECUTE FUNCTION keic_immutable_record();
+CREATE TRIGGER keic_intervention_decision_immutable BEFORE UPDATE OR DELETE ON "InterventionDecision" FOR EACH ROW EXECUTE FUNCTION keic_immutable_record();
+CREATE TRIGGER keic_intervention_transition_immutable BEFORE UPDATE OR DELETE ON "InterventionTransition" FOR EACH ROW EXECUTE FUNCTION keic_immutable_record();
+ALTER TABLE "InterventionDecision" ADD CHECK (stage IN ('TECHNICAL','FINANCIAL'));
+ALTER TABLE "InterventionProposal" ADD CHECK ("targetDirection" IS NULL OR "targetDirection" IN ('HIGHER','LOWER'));

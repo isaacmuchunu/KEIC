@@ -836,6 +836,7 @@ model RiskEvaluation {
   evaluatedAt DateTime @default(now())
   evaluatedBy String @default("UNRESOLVED")
   feedback RiskEvaluationFeedback?
+  interventionProposals InterventionProposal[]
   caseId String?
   riskCase RiskCase? @relation(fields: [caseId], references: [id], onDelete: Restrict)
   @@unique([ruleVersionId, indicatorId])
@@ -911,6 +912,10 @@ model InterventionProposal {
   rationale String
   actionPlan Json
   expectedOutcome String
+  evidenceEvaluationId String?
+  evidenceEvaluation RiskEvaluation? @relation(fields: [evidenceEvaluationId], references: [id], onDelete: Restrict)
+  targetValue Decimal? @db.Decimal(24, 6)
+  targetDirection String?
   estimatedCost Decimal? @db.Decimal(18, 2)
   currency String @default("KES")
   createdAt DateTime @default(now())
@@ -927,9 +932,10 @@ model InterventionDecision {
   actorId String
   actor Principal @relation(fields: [actorId], references: [id], onDelete: Restrict)
   decision DecisionKind
+  stage String @default("TECHNICAL")
   rationale String
   decidedAt DateTime @default(now())
-  @@unique([proposalId])
+  @@unique([proposalId, stage])
 }
 model InterventionTransition {
   id String @id @default(uuid())
