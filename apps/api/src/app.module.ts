@@ -13,8 +13,9 @@ import {DashboardController,DashboardService} from './dashboard';
 import {RiskController,RiskService} from './risk';
 import {AnomalyController,AnomalyService} from './anomaly';
 import {RiskCaseController,RiskCaseService} from './risk-cases';
+import {RiskPriorityController,RiskPriorityService} from './risk-priority';
 import {AdminController} from './admin';
 @Controller('health')
 class HealthController {@Get() health(){return {status:'ok'};}}
-@Module({controllers:[HealthController,IdentityController,RegistryController,IntelligenceController,AcademicController,SourceController,IngestionController,AdminController,PublicationController,AdvancedIntelligenceController,GeographicIntelligenceController,DashboardController,RiskController,AnomalyController,RiskCaseController],providers:[PrismaService,AuthGuard,AccessService,IngestionService,PublicationService,IntelligenceService,AdvancedIntelligenceService,GeographicIntelligenceService,DashboardService,RiskService,AnomalyService,RiskCaseService]})
+@Module({controllers:[HealthController,IdentityController,RegistryController,IntelligenceController,AcademicController,SourceController,IngestionController,AdminController,PublicationController,AdvancedIntelligenceController,GeographicIntelligenceController,DashboardController,RiskController,AnomalyController,RiskCaseController,RiskPriorityController],providers:[PrismaService,AuthGuard,AccessService,IngestionService,PublicationService,IntelligenceService,AdvancedIntelligenceService,GeographicIntelligenceService,DashboardService,RiskService,AnomalyService,RiskCaseService,RiskPriorityService]})
 export class AppModule {}

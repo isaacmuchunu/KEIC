@@ -15,7 +15,9 @@
     "db:seed": "node scripts/seed.cjs",
     "worker:start": "node dist/worker/main.js",
     "worker:once": "node dist/worker/main.js --once",
-    "geo:import": "node scripts/import-boundaries.cjs"
+    "geo:import": "node scripts/import-boundaries.cjs",
+    "worker:risk": "node dist/worker/main.js --risk",
+    "worker:risk:once": "node dist/worker/main.js --risk --once"
   },
   "dependencies": {
     "@nestjs/common": "^10.4.0",

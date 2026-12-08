@@ -3,6 +3,7 @@ import {PrismaClient} from '@prisma/client';
 import {setTimeout as delay} from 'node:timers/promises';
 import {assertWorkerEnabled,OutboxWorker} from './outbox';
 import {materialise} from './materialise';
+import {riskWorker} from './risk-worker';
 async function main(){
  assertWorkerEnabled();
  const db=new PrismaClient();let stop=false;
@@ -10,7 +11,7 @@ async function main(){
  process.once('SIGINT',shutdown);process.once('SIGTERM',shutdown);
  try{
   await db.$connect();
-  const worker=new OutboxWorker(db,materialise);
+  const worker=process.argv.includes('--risk')?riskWorker(db,process.env.KEIC_RISK_WORKER_PRINCIPAL_ID??''):new OutboxWorker(db,materialise);
   do{
    const result=await worker.once();
    console.log(JSON.stringify({component:'indicator-worker',result}));

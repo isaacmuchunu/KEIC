@@ -56,5 +56,6 @@ export async function materialise(tx:Prisma.TransactionClient,event:OutboxEvent)
    await tx.analyticalSnapshot.create({data:{...key,institutionId:school.id,jurisdictionId,numerator:result.numerator,denominator:result.denominator,value:result.value,reportingCount:result.reportingInstitutions,expectedCount:result.expectedInstitutions,suppressed:result.status==='SUPPRESSED',unavailableReason:result.reason,resultMetadata:JSON.parse(canonical(metadata)),lineage:{create:factIds.map(factId=>({factId,transformVersion:transform}))}}});
   }
  }
+ if(process.env.KEIC_SYNTHETIC_RISK==='true')await tx.outboxEvent.upsert({where:{aggregateType_aggregateId_aggregateVersion_eventType:{aggregateType:'DataPublication',aggregateId:pub.id,aggregateVersion:pub.version,eventType:'risk.snapshots.ready'}},create:{eventType:'risk.snapshots.ready',aggregateType:'DataPublication',aggregateId:pub.id,aggregateVersion:pub.version,payload:{publicationId:pub.id,synthetic:true}},update:{}});
  await tx.auditEvent.create({data:{actor:'SYSTEM:E08-SYNTHETIC',action:'indicator.materialised',target:pub.id,detail:{eventId:event.id,groups:groups.size,snapshots,purpose:batch.purpose}}});
 }

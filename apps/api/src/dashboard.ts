@@ -1,13 +1,14 @@
 import {Controller,Post,Body,Req,UseGuards,Injectable,BadRequestException,ForbiddenException} from '@nestjs/common';
 import {ApiTags,ApiBearerAuth} from '@nestjs/swagger';
 import {Prisma,Domain,AcademicPeriod} from '@prisma/client';
-import {IsUUID,IsString,Length,IsInt,Min,Max,IsEnum,IsIn,IsOptional,IsArray,ArrayMinSize,ArrayMaxSize,ValidateNested} from 'class-validator';
+import {IsUUID,IsString,Length,IsInt,Min,Max,IsEnum,IsIn,IsOptional,IsBoolean,IsArray,ArrayMinSize,ArrayMaxSize,ValidateNested} from 'class-validator';
 import {Type} from 'class-transformer';
 import {AuthGuard,ActorRequest} from './auth';
 import {PrismaService} from './prisma.service';
 import {GeographicIntelligenceService,GeographicQuery} from './geographic-intelligence';
 import {peerDistribution} from './domain/benchmark';
 import {change} from './domain/cross-domain';
+import {RiskPriorityService} from './risk-priority';
 import {metric} from './domain/analytics';
 class Layer{
  @IsEnum(Domain) domain:Domain;
@@ -15,6 +16,7 @@ class Layer{
  @IsOptional() @IsString() @Length(2,2000) dimensions?:string;
 }
 class Overview{
+ @IsOptional() @IsBoolean() includePriority?:boolean;
  @IsUUID() rootId:string;
  @IsUUID() periodId:string;
  @IsString() @Length(1,80) purpose:string;
@@ -31,7 +33,7 @@ class Trend extends GeographicQuery{
 }
 @Injectable()
 export class DashboardService{
- constructor(private db:PrismaService,private geo:GeographicIntelligenceService){}
+ constructor(private db:PrismaService,private geo:GeographicIntelligenceService,private priority:RiskPriorityService){}
  private async run<T>(actor:string,fn:(tx:Prisma.TransactionClient)=>Promise<T>){
   if(process.env.NODE_ENV==='production'||process.env.KEIC_DISPOSABLE_DB!=='YES'||process.env.KEIC_SYNTHETIC_IMPORTS!=='true'||process.env.KEIC_SYNTHETIC_PUBLICATION!=='true')throw new ForbiddenException('Synthetic dashboards only');
   return this.db.$transaction(async tx=>{await tx.$queryRaw`SELECT set_config('keic.actor_id',${actor},true)`;return fn(tx);},{isolationLevel:'RepeatableRead',timeout:60000});
@@ -40,8 +42,9 @@ export class DashboardService{
   if(!q.layers.length||q.layers.length>5||new Set(q.layers.map(l=>l.domain)).size!==q.layers.length)throw new BadRequestException('Select one to five distinct domains');
   // All requested layers must be authorised; no cross-agency privilege synthesis.
   const layers=[];
-  for(const layer of q.layers){const {layers:_,...scope}=q;layers.push(await this.geo.evaluate(actor,{...scope,...layer},tx));}
-  return {root:layers[0].root,periodId:q.periodId,publicationVersion:q.publicationVersion,groupBy:q.groupBy,synthetic:true,kpis:layers.map(l=>({domain:metric(l.metric)!.domain,metric:l.metric,statistics:l.total,eligibility:l.eligibility})),layers,prioritySignals:{status:'NOT_IMPLEMENTED_E10',items:[]},workspaceLinks:{freshness:'/intelligence/freshness',interventions:'E11'}};
+  for(const layer of q.layers){const {layers:_,includePriority:__,...scope}=q;layers.push(await this.geo.evaluate(actor,{...scope,...layer},tx));}
+  const prioritySignals=q.includePriority?{status:'AVAILABLE',domains:await Promise.all(q.layers.map(l=>this.priority.read(actor,{rootId:q.rootId,periodId:q.periodId,domain:l.domain,purpose:q.purpose,limit:25},tx)))}:{status:'NOT_REQUESTED',items:[]};
+  return {root:layers[0].root,periodId:q.periodId,publicationVersion:q.publicationVersion,groupBy:q.groupBy,synthetic:true,kpis:layers.map(l=>({domain:metric(l.metric)!.domain,metric:l.metric,statistics:l.total,eligibility:l.eligibility})),layers,prioritySignals,workspaceLinks:{freshness:'/intelligence/freshness',interventions:'E11'}};
  });}
  async trend(actor:string,q:Trend){return this.run(actor,async tx=>{
   const {points,...base}=q;

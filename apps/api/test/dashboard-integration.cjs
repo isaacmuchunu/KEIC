@@ -16,7 +16,7 @@ test('E09 multi-domain dashboard, eligibility, scoped trends and benchmark',asyn
  await assert.rejects(()=>dash.overview(actor.id,{...q,layers}),e=>e.getStatus()===404);
  await db.domainEntitlement.create({data:{assignmentId:assignment.id,domain:'WORKFORCE',purpose:'DEMO',sensitivity:'INTERNAL'}});
  const overview=await dash.overview(actor.id,{...q,layers});
- assert.equal(overview.kpis.length,2);assert.equal(overview.kpis[0].statistics.value,'225.000000');assert.equal(overview.kpis[1].statistics.value,'75.000000');assert.equal(overview.prioritySignals.status,'NOT_IMPLEMENTED_E10');
+ assert.equal(overview.kpis.length,2);assert.equal(overview.kpis[0].statistics.value,'225.000000');assert.equal(overview.kpis[1].statistics.value,'75.000000');assert.equal(overview.prioritySignals.status,'NOT_REQUESTED');
  await assert.rejects(()=>dash.overview(local.id,{...q,layers:[layers[0]]}),e=>e.getStatus()===404);
  const eligible=await geo.evaluate(actor.id,{...q,domain:'LEARNERS',metric:'reported_enrolment',dimensions:'{"gradeCode":"G7"}'});
  assert.equal(eligible.eligibility.registeredInstitutionCount,2);assert.equal(eligible.eligibility.eligibleInstitutionCount,1);assert.equal(eligible.total.value,'20.000000');

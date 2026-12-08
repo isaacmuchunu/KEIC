@@ -9,15 +9,15 @@ export function assertWorkerEnabled(){
 }
 type Handler=(tx:Prisma.TransactionClient,event:OutboxEvent)=>Promise<void>;
 export class OutboxWorker{
- constructor(private db:PrismaClient,private handler:Handler){}
+ constructor(private db:PrismaClient,private handler:Handler,private eventType=EVENT,private handlerName=HANDLER,private isolation:Prisma.TransactionIsolationLevel='ReadCommitted'){}
  async claim(){
   assertWorkerEnabled();
   // Exhausted crashed leases cannot remain PROCESSING forever.
-  await this.db.$executeRaw`UPDATE "OutboxEvent" SET state='DEAD_LETTER', "leaseToken"=NULL, "leaseUntil"=NULL,"lastErrorCode"='ATTEMPTS_EXHAUSTED' WHERE "eventType"=${EVENT} AND attempts>=${MAX_ATTEMPTS} AND ((state='PROCESSING' AND "leaseUntil"<=CURRENT_TIMESTAMP) OR state IN ('PENDING','FAILED'))`;
+  await this.db.$executeRaw`UPDATE "OutboxEvent" SET state='DEAD_LETTER', "leaseToken"=NULL, "leaseUntil"=NULL,"lastErrorCode"='ATTEMPTS_EXHAUSTED' WHERE "eventType"=${this.eventType} AND attempts>=${MAX_ATTEMPTS} AND ((state='PROCESSING' AND "leaseUntil"<=CURRENT_TIMESTAMP) OR state IN ('PENDING','FAILED'))`;
   const token=randomUUID();
   const rows=await this.db.$queryRaw<OutboxEvent[]>`
    WITH candidate AS (
-    SELECT id FROM "OutboxEvent" WHERE "eventType"=${EVENT} AND attempts<${MAX_ATTEMPTS}
+    SELECT id FROM "OutboxEvent" WHERE "eventType"=${this.eventType} AND attempts<${MAX_ATTEMPTS}
     AND ((state IN ('PENDING','FAILED') AND "availableAt"<=CURRENT_TIMESTAMP) OR (state='PROCESSING' AND "leaseUntil"<=CURRENT_TIMESTAMP))
     ORDER BY "availableAt", "createdAt", id FOR UPDATE SKIP LOCKED LIMIT 1
    )
@@ -34,12 +34,12 @@ export class OutboxWorker{
     // Lock the event until effects and receipt commit; reclaimers skip it.
     const rows=await tx.$queryRaw<OutboxEvent[]>`SELECT * FROM "OutboxEvent" WHERE id=${event.id} AND state='PROCESSING' AND "leaseToken"=${event.leaseToken} AND "leaseUntil">CURRENT_TIMESTAMP FOR UPDATE`;
     const current=rows[0];if(!current)return 'LOST_LEASE';
-    const key={eventId:current.id,handler:HANDLER};
+    const key={eventId:current.id,handler:this.handlerName};
     const receipt=await tx.eventReceipt.findUnique({where:{eventId_handler:key}});
     if(!receipt){await this.handler(tx,current);await tx.eventReceipt.create({data:key});}
     await tx.outboxEvent.update({where:{id:current.id},data:{state:'DELIVERED',deliveredAt:new Date(),leaseUntil:null,leaseToken:null,lastErrorCode:null}});
     return 'DELIVERED';
-   },{isolationLevel:'ReadCommitted',timeout:90000,maxWait:5000});
+   },{isolationLevel:this.isolation,timeout:90000,maxWait:5000});
   }catch{
    // Never expose exception payload or credentials. Token fences stale workers.
    const terminal=event.attempts>=MAX_ATTEMPTS;
