@@ -470,6 +470,7 @@ model ImportBatch {
   records RawImportRecord[]
   issues ValidationIssue[]
   snapshots GovernedSnapshot[]
+  replacementCorrection CorrectionRequest?
   @@unique([sourceId, idempotencyKey])
   @@index([sourceId, artifactHash])
 }
@@ -558,6 +559,8 @@ model CorrectionRequest {
   issue ValidationIssue? @relation(fields: [issueId], references: [id], onDelete: Restrict)
   factId String?
   fact FactRevision? @relation(fields: [factId], references: [id], onDelete: Restrict)
+  replacementBatchId String? @unique
+  replacementBatch ImportBatch? @relation(fields: [replacementBatchId], references: [id], onDelete: Restrict)
   requestedBy String
   reason String
   proposedChange Json

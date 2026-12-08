@@ -1,6 +1,6 @@
 import { Injectable, CanActivate, ExecutionContext, UnauthorizedException, ForbiddenException } from '@nestjs/common';
 import { createRemoteJWKSet, jwtVerify } from 'jose';
-import { Domain, Sensitivity } from '@prisma/client';
+import { Domain, Sensitivity, Prisma } from '@prisma/client';
 import { PrismaService } from './prisma.service';
 export type ActorRequest={actor:string};
 @Injectable()
@@ -30,15 +30,15 @@ const active=(at:Date)=>({validFrom:{lte:at},OR:[{validUntil:null},{validUntil:{
 @Injectable()
 export class AccessService {
  constructor(private db:PrismaService){}
- async descendants(root:string,scheme:string,at:Date):Promise<string[]>{
-  const links=await this.db.jurisdictionRelationship.findMany({where:{authorityScheme:scheme,...active(at)},select:{parentId:true,childId:true}});
+ async descendants(root:string,scheme:string,at:Date,db:Prisma.TransactionClient=this.db):Promise<string[]>{
+  const links=await db.jurisdictionRelationship.findMany({where:{authorityScheme:scheme,...active(at)},select:{parentId:true,childId:true}});
   const seen=new Set<string>(),queue=[root];
   while(queue.length){const id=queue.pop()!;if(seen.has(id))continue;seen.add(id);for(const link of links)if(link.parentId===id)queue.push(link.childId);}
   return [...seen];
  }
- async resolve(actor:string,domain:Domain,permission:string,purpose:string,sensitivity:Sensitivity=Sensitivity.INTERNAL){
+ async resolve(actor:string,domain:Domain,permission:string,purpose:string,sensitivity:Sensitivity=Sensitivity.INTERNAL,db:Prisma.TransactionClient=this.db){
   const now=new Date();
-  const assignments=await this.db.roleAssignment.findMany({where:{principalId:actor,principal:{active:true},revokedAt:null,...active(now),role:{permissions:{some:{permission:{code:permission}}}},entitlements:{some:{domain,purpose,sensitivity}}},include:{organisation:true,role:true,receivedDelegations:true}});
+  const assignments=await db.roleAssignment.findMany({where:{principalId:actor,principal:{active:true},revokedAt:null,...active(now),role:{permissions:{some:{permission:{code:permission}}}},entitlements:{some:{domain,purpose,sensitivity}}},include:{organisation:true,role:true,receivedDelegations:true}});
   const jurisdictions=new Set<string>(),institutions=new Set<string>();
   const scopes:{scheme:string;ids:string[]}[]=[];
   for(const a of assignments){
@@ -48,9 +48,9 @@ export class AccessService {
    if(a.organisation.code==='TSC'&&domain!==Domain.WORKFORCE)continue;
    if(a.institutionId&&!a.jurisdictionId){institutions.add(a.institutionId);continue;}
    if(!a.jurisdictionId||a.institutionId)continue;
-   const ids=await this.descendants(a.jurisdictionId,a.authorityScheme,now);
+   const ids=await this.descendants(a.jurisdictionId,a.authorityScheme,now,db);
    scopes.push({scheme:a.authorityScheme,ids});ids.forEach(id=>jurisdictions.add(id));
-   const members=await this.db.institutionJurisdictionMembership.findMany({where:{authorityScheme:a.authorityScheme,jurisdictionId:{in:ids},...active(now)},select:{institutionId:true}});
+   const members=await db.institutionJurisdictionMembership.findMany({where:{authorityScheme:a.authorityScheme,jurisdictionId:{in:ids},...active(now)},select:{institutionId:true}});
    members.forEach(m=>institutions.add(m.institutionId));
   }
   if(!jurisdictions.size&&!institutions.size)throw new ForbiddenException();
