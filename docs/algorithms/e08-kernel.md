@@ -8,3 +8,5 @@ Optional dimensions is a URL-encoded JSON object of string selectors. Required f
 
 ## Remaining
 E08-G worker/event receipt/retry and snapshot materialisation; E08-H integration and concurrency tests; approved indicator definitions/source policy, expected-cell completeness, historical access, cross-domain join metrics (LTR and learner-device ratio), temporal comparisons, disclosure and complementary suppression, source freshness thresholds, scalable set-based queries. The kernel supports a minimum coverage and conservative small-cohort gate but the synthetic API intentionally does not present these as approved real-data policy. Exact decimal refers to decimal arithmetic, not infinite precision. E09 owns geographic aggregation and dashboards. E07 scoped steward runtime and permanent migration remain blockers. No real data or production access.
+
+Historical publication integration scenario now authored: exact v1/v2 enrolment values, distinct lineage, same-county institution isolation, unknown dimensions, purpose denial and missing data. CI result pending. Worker and durable snapshot materialisation still open.

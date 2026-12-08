@@ -47,6 +47,7 @@ jobs:
       - run: node --test test/db-integration.cjs
       - run: node --test test/rls-integration.cjs
       - run: node --test test/publication-integration.cjs
+      - run: node --test test/analytics-integration.cjs
       - uses: actions/upload-artifact@v4
         with:
           name: reviewed-candidate-migration
