@@ -963,6 +963,7 @@ model InterventionTask {
   state TaskState @default(PENDING)
   completedAt DateTime?
   version Int @default(0)
+  attempt Int @default(1)
   evidence InterventionEvidence[]
   @@unique([proposalId, milestoneKey])
   @@index([assigneeId, state, dueAt])
@@ -974,6 +975,7 @@ model InterventionEvidence {
   intervention Intervention @relation(fields: [interventionId], references: [id], onDelete: Restrict)
   taskId String?
   task InterventionTask? @relation(fields: [taskId, interventionId], references: [id, interventionId], onDelete: Restrict)
+  attempt Int @default(1)
   artifactRef String
   artifactHash String
   description String
@@ -992,10 +994,13 @@ model OutcomeVerification {
   followup AnalyticalSnapshot @relation("OutcomeFollowup", fields: [followupId], references: [id], onDelete: Restrict)
   verifierId String
   verifier Principal @relation(fields: [verifierId], references: [id], onDelete: Restrict)
+  implementationSequence Int @default(0)
+  measurement Json?
   result VerificationResult
   conclusion String
   limitations String
   verifiedAt DateTime @default(now())
+  @@unique([interventionId, implementationSequence])
   @@index([interventionId, verifiedAt])
 }
 model NotificationRecord {

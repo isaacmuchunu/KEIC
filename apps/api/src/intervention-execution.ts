@@ -53,7 +53,7 @@ export class InterventionExecutionService{
   if(t.assigneeId!==actor)throw new ForbiddenException('Assigned worker required');
   if(i.version!==q.expectedVersion||t.version!==q.taskVersion||!['ASSIGNED','IN_PROGRESS'].includes(i.state)||c.state!=='VERIFIED')throw new ConflictException('Stale or inactive intervention');
   if(q.action==='start'&&t.state!=='PENDING'||q.action==='complete'&&t.state!=='IN_PROGRESS')throw new ConflictException('Invalid task transition');
-  if(q.action==='complete'&&!await tx.interventionEvidence.count({where:{interventionId:id,taskId,submittedBy:actor}}))throw new ConflictException('Implementation evidence required');
+  if(q.action==='complete'&&!await tx.interventionEvidence.count({where:{interventionId:id,taskId,submittedBy:actor,attempt:t.attempt}}))throw new ConflictException('Implementation evidence required');
   const state=q.action==='start'?'IN_PROGRESS':'COMPLETED';
   const changed=await tx.interventionTask.updateMany({where:{id:taskId,version:t.version,state:t.state},data:{state,version:{increment:1},completedAt:state==='COMPLETED'?new Date():null}});
   if(changed.count!==1)throw new ConflictException('Concurrent task mutation');
@@ -68,9 +68,9 @@ export class InterventionExecutionService{
   if(t.assigneeId!==actor)throw new ForbiddenException('Assigned worker required');
   if(i.version!==q.expectedVersion||t.version!==q.taskVersion||i.state!=='IN_PROGRESS'||t.state!=='IN_PROGRESS'||c.state!=='VERIFIED')throw new ConflictException('Stale or inactive task');
   if(!/^DEMO-EVIDENCE:[A-Za-z0-9_-]{3,100}$/.test(q.artifactRef)||!/^[a-f0-9]{64}$/.test(q.artifactHash)||q.description.trim().length<10)throw new BadRequestException('Synthetic evidence reference and SHA-256 required');
-  if(await tx.interventionEvidence.findFirst({where:{interventionId:id,taskId,artifactHash:q.artifactHash}}))throw new ConflictException('Duplicate evidence hash');
-  if(await tx.interventionEvidence.count({where:{interventionId:id,taskId}})>=20)throw new ConflictException('Evidence limit');
-  const e=await tx.interventionEvidence.create({data:{interventionId:id,taskId,artifactRef:q.artifactRef,artifactHash:q.artifactHash,description:q.description,sensitivity:'INTERNAL',submittedBy:actor}});
+  if(await tx.interventionEvidence.findFirst({where:{interventionId:id,taskId,attempt:t.attempt,artifactHash:q.artifactHash}}))throw new ConflictException('Duplicate evidence hash');
+  if(await tx.interventionEvidence.count({where:{interventionId:id,taskId,attempt:t.attempt}})>=20)throw new ConflictException('Evidence limit');
+  const e=await tx.interventionEvidence.create({data:{interventionId:id,taskId,attempt:t.attempt,artifactRef:q.artifactRef,artifactHash:q.artifactHash,description:q.description,sensitivity:'INTERNAL',submittedBy:actor}});
   const changed=await tx.interventionTask.updateMany({where:{id:taskId,version:t.version},data:{version:{increment:1}}});if(changed.count!==1)throw new ConflictException('Concurrent task mutation');
   const result=await this.interventions.transition(tx,id,i.version,i.state,i.state,'EVIDENCE_RECORDED',actor,q.rationale);
   return {...result,evidenceId:e.id,taskVersion:t.version+1,artifactVerification:'DECLARED_HASH_NOT_BYTE_VERIFIED'};
@@ -80,7 +80,7 @@ export class InterventionExecutionService{
   if(i.version!==q.expectedVersion||i.state!=='IN_PROGRESS'||c.state!=='VERIFIED')throw new ConflictException('Active intervention required');
   const tasks=await tx.interventionTask.findMany({where:{interventionId:id,proposalId:p.id},include:{evidence:true}});
   const plan=p.actionPlan as {milestones:{key:number}[]};
-  if(tasks.length!==plan.milestones.length||tasks.some(t=>t.state!=='COMPLETED'||!t.evidence.length)||plan.milestones.some(m=>!tasks.some(t=>t.milestoneKey===m.key)))throw new ConflictException('Every approved milestone must be completed with evidence');
+  if(tasks.length!==plan.milestones.length||tasks.some(t=>t.state!=='COMPLETED'||!t.evidence.some(e=>e.attempt===t.attempt))||plan.milestones.some(m=>!tasks.some(t=>t.milestoneKey===m.key)))throw new ConflictException('Every approved milestone must be completed with evidence');
   return this.interventions.transition(tx,id,i.version,i.state,'AWAITING_VERIFICATION','IMPLEMENTATION_COMPLETED',actor,q.rationale);
  });}
  async read(actor:string,id:string,q:RiskScope){return this.risk.run(actor,async tx=>{

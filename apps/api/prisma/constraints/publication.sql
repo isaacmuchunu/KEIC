@@ -64,3 +64,7 @@ ALTER TABLE "InterventionProposal" ADD CHECK ("targetDirection" IS NULL OR "targ
 
 CREATE TRIGGER keic_intervention_evidence_immutable BEFORE UPDATE OR DELETE ON "InterventionEvidence" FOR EACH ROW EXECUTE FUNCTION keic_immutable_record();
 ALTER TABLE "InterventionTask" ADD CHECK ("milestoneKey" BETWEEN 0 AND 20);
+
+CREATE TRIGGER keic_outcome_immutable BEFORE UPDATE OR DELETE ON "OutcomeVerification" FOR EACH ROW EXECUTE FUNCTION keic_immutable_record();
+ALTER TABLE "InterventionTask" ADD CHECK (attempt > 0);
+ALTER TABLE "InterventionEvidence" ADD CHECK (attempt > 0);

@@ -17,8 +17,9 @@ import {RiskPriorityController,RiskPriorityService} from './risk-priority';
 import {RiskFeedbackController,RiskFeedbackService} from './risk-feedback';
 import {InterventionController,InterventionService} from './interventions';
 import {InterventionExecutionController,InterventionExecutionService} from './intervention-execution';
+import {InterventionOutcomeController,InterventionOutcomeService} from './intervention-outcomes';
 import {AdminController} from './admin';
 @Controller('health')
 class HealthController {@Get() health(){return {status:'ok'};}}
-@Module({controllers:[HealthController,IdentityController,RegistryController,IntelligenceController,AcademicController,SourceController,IngestionController,AdminController,PublicationController,AdvancedIntelligenceController,GeographicIntelligenceController,DashboardController,RiskController,AnomalyController,RiskCaseController,RiskPriorityController,RiskFeedbackController,InterventionController,InterventionExecutionController],providers:[PrismaService,AuthGuard,AccessService,IngestionService,PublicationService,IntelligenceService,AdvancedIntelligenceService,GeographicIntelligenceService,DashboardService,RiskService,AnomalyService,RiskCaseService,RiskPriorityService,RiskFeedbackService,InterventionService,InterventionExecutionService]})
+@Module({controllers:[HealthController,IdentityController,RegistryController,IntelligenceController,AcademicController,SourceController,IngestionController,AdminController,PublicationController,AdvancedIntelligenceController,GeographicIntelligenceController,DashboardController,RiskController,AnomalyController,RiskCaseController,RiskPriorityController,RiskFeedbackController,InterventionController,InterventionExecutionController,InterventionOutcomeController],providers:[PrismaService,AuthGuard,AccessService,IngestionService,PublicationService,IntelligenceService,AdvancedIntelligenceService,GeographicIntelligenceService,DashboardService,RiskService,AnomalyService,RiskCaseService,RiskPriorityService,RiskFeedbackService,InterventionService,InterventionExecutionService,InterventionOutcomeService]})
 export class AppModule {}
