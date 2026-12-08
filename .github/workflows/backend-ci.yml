@@ -28,6 +28,7 @@ jobs:
       DATABASE_URL: postgresql://keic:ci_only@localhost:5432/keic_ci
       KEIC_DISPOSABLE_DB: 'YES'
       KEIC_SYNTHETIC_IMPORTS: 'true'
+      KEIC_SYNTHETIC_PUBLICATION: 'true'
     steps:
       - uses: actions/checkout@v4
       - uses: pnpm/action-setup@v4
@@ -45,6 +46,7 @@ jobs:
       - run: pnpm db:seed
       - run: node --test test/db-integration.cjs
       - run: node --test test/rls-integration.cjs
+      - run: node --test test/publication-integration.cjs
       - uses: actions/upload-artifact@v4
         with:
           name: reviewed-candidate-migration

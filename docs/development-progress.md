@@ -25,3 +25,6 @@ A test connection was supplied in chat and has not been used; it is deliberately
 
 ## Further E06-R increments
 6a7fc22 CI 48119037773 passed. 3219429 bounded synthetic admin and denied-request auditing; 9c8bcd2 declarative source contracts; subsequent ingestion RLS policies and tests. Latest changes await CI. Permanent migration, comprehensive DB policy, real IdP/hosted verification, geographic data, full administrative and HTTP/concurrency acceptance remain open. No E07 implementation yet.
+
+## E07 synthetic implementation
+Baseline 0e7729a CI 48119872016 passed. 99c871d adds independent approval, correction requests, typed fact revisions, atomic publication manifests, audit and outbox. Follow-up adds immutability/history triggers and disposable integration coverage. E07 remains incomplete pending CI and production-grade scoped steward/runtime policy, migration approval, concurrency testing, and governance. See api/e07-publication.md.

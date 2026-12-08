@@ -1,0 +1,30 @@
+-- Append to generated disposable migration, then review permanent migration separately.
+ALTER TABLE "CorrectionRequest" ADD CONSTRAINT "correction_single_target" CHECK (num_nonnulls("issueId","factId")=1);
+ALTER TABLE "DataPublication" ADD CHECK (version>0);
+-- Fact identity, typed measurements and published manifest entries never change.
+CREATE TRIGGER keic_fact_immutable BEFORE UPDATE OR DELETE ON "FactRevision" FOR EACH ROW EXECUTE FUNCTION keic_immutable_record();
+CREATE TRIGGER keic_snapshot_immutable BEFORE UPDATE OR DELETE ON "GovernedSnapshot" FOR EACH ROW EXECUTE FUNCTION keic_immutable_record();
+CREATE TRIGGER keic_publication_immutable BEFORE UPDATE OR DELETE ON "DataPublication" FOR EACH ROW EXECUTE FUNCTION keic_immutable_record();
+CREATE TRIGGER keic_entry_immutable BEFORE UPDATE OR DELETE ON "PublicationEntry" FOR EACH ROW EXECUTE FUNCTION keic_immutable_record();
+CREATE TRIGGER keic_enrolment_immutable BEFORE UPDATE OR DELETE ON "EnrolmentFact" FOR EACH ROW EXECUTE FUNCTION keic_immutable_record();
+CREATE TRIGGER keic_attendance_immutable BEFORE UPDATE OR DELETE ON "AttendanceFact" FOR EACH ROW EXECUTE FUNCTION keic_immutable_record();
+CREATE TRIGGER keic_transition_immutable BEFORE UPDATE OR DELETE ON "TransitionFact" FOR EACH ROW EXECUTE FUNCTION keic_immutable_record();
+CREATE TRIGGER keic_workforce_immutable BEFORE UPDATE OR DELETE ON "WorkforceFact" FOR EACH ROW EXECUTE FUNCTION keic_immutable_record();
+CREATE TRIGGER keic_competency_immutable BEFORE UPDATE OR DELETE ON "CompetencyFact" FOR EACH ROW EXECUTE FUNCTION keic_immutable_record();
+CREATE TRIGGER keic_facility_immutable BEFORE UPDATE OR DELETE ON "FacilityFact" FOR EACH ROW EXECUTE FUNCTION keic_immutable_record();
+CREATE TRIGGER keic_ict_immutable BEFORE UPDATE OR DELETE ON "ICTAssetFact" FOR EACH ROW EXECUTE FUNCTION keic_immutable_record();
+CREATE TRIGGER keic_connectivity_immutable BEFORE UPDATE OR DELETE ON "ConnectivityFact" FOR EACH ROW EXECUTE FUNCTION keic_immutable_record();
+CREATE FUNCTION keic_fact_history_guard() RETURNS trigger LANGUAGE plpgsql AS $$
+BEGIN
+ IF NEW."supersedesId" IS NULL THEN
+  IF NEW.revision<>1 THEN RAISE EXCEPTION 'invalid initial revision' USING ERRCODE='23514'; END IF;
+ ELSE
+  IF NOT EXISTS (SELECT 1 FROM "FactRevision" p WHERE p.id=NEW."supersedesId" AND p."logicalKey"=NEW."logicalKey" AND p.revision+1=NEW.revision AND p."institutionId"=NEW."institutionId" AND p."periodId"=NEW."periodId" AND p.domain=NEW.domain AND p."dimensionKey"=NEW."dimensionKey") THEN
+    RAISE EXCEPTION 'invalid fact successor' USING ERRCODE='23514';
+  END IF;
+ END IF;
+ RETURN NEW;
+END $$;
+CREATE TRIGGER keic_fact_history BEFORE INSERT ON "FactRevision" FOR EACH ROW EXECUTE FUNCTION keic_fact_history_guard();
+-- Published manifests are still writable by owner through INSERT: full DB sealing and
+-- scoped independent steward/runtime grants remain a release blocker.

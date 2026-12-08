@@ -110,20 +110,20 @@ export class PublicationService {
    const original=c.factId?await tx.factRevision.findUnique({where:{id:c.factId}}):await tx.validationIssue.findUnique({where:{id:c.issueId!}});
    if(!original)throw new NotFoundException();
    await this.batch(tx,actor,original.batchId,q,'correction:review');
+   await this.batch(tx,b.approvedBy,original.batchId,q,'correction:review');
   }
   const latest=await tx.dataPublication.findFirst({where:{synthetic:true},orderBy:{version:'desc'}});
   const pub=await tx.dataPublication.create({data:{version:(latest?.version??0)+1,publishedBy:actor,synthetic:true}});
   // Snapshot manifest carries unchanged entries forward. No unrestricted manifest read endpoint.
-  if(latest)await tx.$executeRaw`INSERT INTO "PublicationEntry" ("publicationId","logicalKey","factId") SELECT ${pub.id},"logicalKey","factId" FROM "PublicationEntry" WHERE "publicationId"=${latest.id}`;
+  const changedKeys=b.records.map(raw=>factKey(raw.payload as unknown as PublicationRow));
+  if(latest)await tx.$executeRaw`INSERT INTO "PublicationEntry" ("publicationId","logicalKey","factId") SELECT ${pub.id},"logicalKey","factId" FROM "PublicationEntry" WHERE "publicationId"=${latest.id} AND "logicalKey" NOT IN (${Prisma.join(changedKeys)})`;
   for(const raw of b.records){
    const row=raw.payload as unknown as PublicationRow;const key=factKey(row);
    const old=latest?await tx.publicationEntry.findUnique({where:{publicationId_logicalKey:{publicationId:latest.id,logicalKey:key}},include:{fact:{include:{snapshot:{include:{batch:true}}}}}}):null;
    let plan;try{plan=revisionPlan(old?{id:old.fact.id,revision:old.fact.revision,sourceId:old.fact.snapshot.batch.sourceId}:null,b.sourceId,c?.factId??null);}catch{throw new ConflictException('Conflicting fact or stale correction; explicit current same-source correction required');}
    const snapshot=await tx.governedSnapshot.create({data:{batchId:id,externalRef:raw.id,observedAt:new Date(row.observedAt),state:'PUBLISHED',transformVersion:'E07-v1'}});
-   const p=row.payload;
    const fact=await tx.factRevision.create({data:{logicalKey:key,revision:plan.revision,supersedesId:plan.supersedesId,domain:b.domain,institutionId:row.institutionId,periodId:row.periodId,batchId:id,snapshotId:snapshot.id,rawRecordId:raw.id,dimensionKey:dimensionKey(row),state:'PUBLISHED',...this.typed(row)}});
-   if(old)await tx.publicationEntry.update({where:{publicationId_logicalKey:{publicationId:pub.id,logicalKey:key}},data:{factId:fact.id}});
-   else await tx.publicationEntry.create({data:{publicationId:pub.id,logicalKey:key,factId:fact.id}});
+   await tx.publicationEntry.create({data:{publicationId:pub.id,logicalKey:key,factId:fact.id}});
   }
   if(c){
    await tx.correctionRequest.update({where:{id:c.id},data:{state:'RESOLVED',decidedBy:b.approvedBy,decidedAt:new Date(),decisionReason:'Approved replacement published'}});
