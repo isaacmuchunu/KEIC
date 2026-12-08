@@ -28,3 +28,7 @@ END $$;
 CREATE TRIGGER keic_fact_history BEFORE INSERT ON "FactRevision" FOR EACH ROW EXECUTE FUNCTION keic_fact_history_guard();
 -- Published manifests are still writable by owner through INSERT: full DB sealing and
 -- scoped independent steward/runtime grants remain a release blocker.
+
+-- E10: evaluation evidence and case transition history are append-only.
+CREATE TRIGGER keic_risk_evaluation_immutable BEFORE UPDATE OR DELETE ON "RiskEvaluation" FOR EACH ROW EXECUTE FUNCTION keic_immutable_record();
+CREATE TRIGGER keic_risk_transition_immutable BEFORE UPDATE OR DELETE ON "RiskCaseTransition" FOR EACH ROW EXECUTE FUNCTION keic_immutable_record();

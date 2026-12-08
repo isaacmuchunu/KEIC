@@ -43,3 +43,6 @@ E08 final 0c6133d CI 48123589947 passed. Scoped synthetic geographic aggregation
 
 ## E09 completion candidate
 54ba325 passed CI 48125792053. 7999a42 adds dashboard composition, peer distributions, trends and draft eligibility; initial CI 48126430503 failed on TS7034/TS7005 trend array typing. c302b21 adds reviewed boundary import and explicit crosswalk checks. Follow-up fixes trend type and adds dashboard/boundary database tests. Actual geoBoundaries bytes not retrieved; no verified 47 polygons or approved education subcounty mapping. Synthetic MVP source only; final CI and production acceptance outstanding. See api/e09-dashboard.md and api/e09-boundary-import.md.
+
+## E10 initial core
+E09 final 7891a50 passed CI 48127247157. Added synthetic deterministic threshold governance, quality-gated evaluation, immutable evidence, active case fingerprint and atomic audit/outbox. See api/e10-risk.md. CI pending; no production risk policies approved.

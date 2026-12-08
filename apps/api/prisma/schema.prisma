@@ -791,6 +791,8 @@ model RiskRule {
   code String @unique
   name String
   domain Domain
+  scopeKey String @default("UNRESOLVED")
+  purpose String @default("UNRESOLVED")
   versions RiskRuleVersion[]
   cases RiskCase[]
 }
@@ -801,6 +803,9 @@ model RiskRuleVersion {
   version Int
   definitionId String
   definition IndicatorDefinition @relation(fields: [definitionId], references: [id], onDelete: Restrict)
+  dimensionKey String @default("{}")
+  createdBy String @default("UNRESOLVED")
+  approvalRationale String?
   operator ComparisonOperator
   threshold Decimal @db.Decimal(24, 6)
   minimumCoverage Decimal @db.Decimal(5, 2)
