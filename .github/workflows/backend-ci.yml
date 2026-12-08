@@ -30,6 +30,7 @@ jobs:
       KEIC_SYNTHETIC_IMPORTS: 'true'
       KEIC_SYNTHETIC_PUBLICATION: 'true'
       KEIC_SYNTHETIC_WORKER: 'true'
+      KEIC_SYNTHETIC_RISK: 'true'
     steps:
       - uses: actions/checkout@v4
       - uses: pnpm/action-setup@v4
@@ -54,6 +55,7 @@ jobs:
       - run: node --test test/geographic-integration.cjs
       - run: node --test test/dashboard-integration.cjs
       - run: node --test test/boundary-integration.cjs
+      - run: node --test test/risk-integration.cjs
       - uses: actions/upload-artifact@v4
         with:
           name: reviewed-candidate-migration
