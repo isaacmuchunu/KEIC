@@ -87,7 +87,7 @@ export class GeographicIntelligenceService{
    }
    const total=summarize(m,facts,ids,filters);
    await tx.auditEvent.create({data:{actor,action:'indicator.geographic.read',target:root.id,detail:{metric:m.code,domain:q.domain,purpose:q.purpose,publicationVersion:q.publicationVersion,groupBy:q.groupBy}}});
-   return {root,groupBy:q.groupBy,periodId:period.id,publicationVersion:publication.version,metric:m.code,metricVersion:m.version,dimensions:filters,synthetic:true,definitionStatus:'DRAFT_SYNTHETIC',authorityScheme:'DEMO',total,items,unmappedInstitutionCount:partitions?.unmapped.length??0,geometry:{type:'FeatureCollection',features},geometryCoverage:{expected:groups.length,available:features.length,missingOrInvalid:q.groupBy==='INSTITUTION'?0:groups.length-features.length},disclaimer:'Register denominator; metric-specific eligibility, disclosure and historical approval pending. Geometry never confers authority.'};
+   return {root,groupBy:q.groupBy,periodId:period.id,publicationVersion:publication.version,metric:m.code,metricVersion:m.version,dimensions:filters,synthetic:true,definitionStatus:'DRAFT_SYNTHETIC',authorityScheme:'DEMO',total,items,unmappedInstitutionCount:partitions?.unmapped.length??0,geometry:{type:'FeatureCollection',features},geometryCoverage:{expected:q.groupBy==='INSTITUTION'?0:groups.length,available:features.length,missingOrInvalid:q.groupBy==='INSTITUTION'?0:groups.length-features.length},disclaimer:'Register denominator; metric-specific eligibility, disclosure and historical approval pending. Geometry never confers authority.'};
   },{isolationLevel:'RepeatableRead',timeout:30000});
  }
 }
