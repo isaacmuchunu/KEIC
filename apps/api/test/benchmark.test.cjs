@@ -1,0 +1,3 @@
+const test=require('node:test');const assert=require('node:assert/strict');const {peerDistribution}=require('../dist/domain/benchmark');
+const row=(id,value,status='AVAILABLE')=>({id,statistics:{value,status}});
+test('ties, median and unavailable peers',()=>{const r=peerDistribution([row('a','1'),row('b','2'),row('c','2'),row('d','9'),row('e','100','PARTIAL')]);assert.equal(r.peerCount,4);assert.equal(r.median,'2.000000');assert.equal(r.items[1].observedValuePercentile,'50.0000');assert.equal(r.items[2].observedValuePercentile,'50.0000');assert.equal(peerDistribution([row('a','1')]).status,'INSUFFICIENT_PEERS');});

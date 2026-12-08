@@ -8,7 +8,7 @@ import {PrismaService} from './prisma.service';
 import {calculate,metric,validateFilters,Filters} from './domain/analytics';
 import {factInclude,toFact} from './intelligence';
 import {partition,topology,summarize,polygonGeometry} from './domain/geographic';
-class GeographicQuery{
+export class GeographicQuery{
  @IsUUID() rootId:string;
  @IsUUID() periodId:string;
  @IsEnum(Domain) domain:Domain;
@@ -22,12 +22,12 @@ const tierOrder:Record<Tier,number>={NATIONAL:0,REGION:1,COUNTY:2,SUBCOUNTY:3,IN
 @Injectable()
 export class GeographicIntelligenceService{
  constructor(private db:PrismaService){}
- async evaluate(actor:string,q:GeographicQuery){
+ async evaluate(actor:string,q:GeographicQuery,existingTx?:Prisma.TransactionClient){
   if(process.env.NODE_ENV==='production'||process.env.KEIC_DISPOSABLE_DB!=='YES'||process.env.KEIC_SYNTHETIC_IMPORTS!=='true'||process.env.KEIC_SYNTHETIC_PUBLICATION!=='true')throw new ForbiddenException('Synthetic geography only');
   const m=metric(q.metric);if(!m||m.domain!==q.domain)throw new NotFoundException();
   let filters:Filters={};
   try{if(q.dimensions){const p=JSON.parse(q.dimensions);if(!p||Array.isArray(p)||typeof p!=='object')throw Error();filters=p;}validateFilters(m,filters);}catch{throw new BadRequestException('Invalid metric dimensions');}
-  return this.db.$transaction(async tx=>{
+  const work=async (tx:Prisma.TransactionClient)=>{
    await tx.$queryRaw`SELECT set_config('keic.actor_id',${actor},true)`;
    const now=new Date();
    const root=await tx.jurisdiction.findUnique({where:{id:q.rootId}});
@@ -66,7 +66,21 @@ export class GeographicIntelligenceService{
    if(schools.length!==ids.length||schools.some(s=>!s.code.startsWith('DEMO-')))throw new ServiceUnavailableException('Non-synthetic institutional scope');
    const entries=await tx.publicationEntry.findMany({where:{publicationId:publication.id,fact:{institutionId:{in:ids},periodId:period.id,domain:q.domain,state:'PUBLISHED',snapshot:{state:'PUBLISHED',batch:{state:'PUBLISHED',synthetic:true,purpose:q.purpose,source:{enabled:true,sensitivity:'INTERNAL',allowedPurposes:{has:q.purpose},domains:{has:q.domain}}}}}},include:{fact:{include:factInclude}},take:10001});
    if(entries.length>10000||entries.some(e=>!e.fact.snapshot.batch.source.code.startsWith('DEMO-')))throw new ServiceUnavailableException('Fact limit or source eligibility');
-   const facts=entries.map(e=>toFact(e.fact));
+   // Draft eligibility: where a grade/level is explicitly selected, restrict the denominator
+   // to institutions with stable offered level for the reporting period.
+   const gradeCode=filters.gradeCode??filters.originGradeCode;
+   const grade=gradeCode?await tx.gradeReference.findUnique({where:{curriculumId_code:{curriculumId:period.curriculumId,code:gradeCode}}}):null;
+   if(gradeCode&&!grade)throw new BadRequestException('Unknown curriculum grade');
+   if(filters.level&&(!['PRE_PRIMARY','PRIMARY','JUNIOR','SENIOR'].includes(filters.level)||(grade&&grade.level!==filters.level)))throw new BadRequestException('Incompatible grade and level');
+   const level=(grade?.level??filters.level) as import('@prisma/client').Level|undefined;
+   let eligibleIds=ids;
+   if(level){
+    const offered=await tx.institutionLevel.findMany({where:{institutionId:{in:ids},level,validFrom:{lt:period.endsAt},OR:[{validUntil:null},{validUntil:{gt:period.startsAt}}]}});
+    if(offered.some(x=>x.validFrom>period.startsAt||(x.validUntil&&x.validUntil<period.endsAt)))throw new ServiceUnavailableException('Changing level eligibility');
+    eligibleIds=[...new Set(offered.map(x=>x.institutionId))];
+   }
+   const eligible=new Set(eligibleIds);
+   const facts=entries.filter(e=>eligible.has(e.fact.institutionId)).map(e=>toFact(e.fact));
    const bySchool=new Map<string,typeof facts>();
    for(const f of facts){const list=bySchool.get(f.institutionId)??[];list.push(f);bySchool.set(f.institutionId,list);}
    const groups=q.groupBy==='INSTITUTION'?schools:registry.filter(j=>j.tier===q.groupBy);
@@ -75,7 +89,7 @@ export class GeographicIntelligenceService{
    if(geometries.length>5000)throw new ServiceUnavailableException('Geometry limit');
    const features:unknown[]=[],items=[];
    for(const g of groups){
-    const schoolIds=partitions?partitions.groups.get(g.id)??[]:[g.id];
+    const schoolIds=(partitions?partitions.groups.get(g.id)??[]:[g.id]).filter(id=>eligible.has(id));
     const stats=summarize(m,schoolIds.flatMap(id=>bySchool.get(id)??[]),schoolIds,filters);
     const candidates=geometries.filter(x=>x.jurisdictionId===g.id);
     const boundary=candidates.length===1?candidates[0]:null;
@@ -85,10 +99,11 @@ export class GeographicIntelligenceService{
     items.push(item);
     if(geom)features.push({type:'Feature',id:g.id,geometry:geom,properties:{id:g.id,code:g.code,name:g.name,geometryStatus,geometryVersion:boundary!.version,proxy:boundary!.proxy,value:stats.value,status:stats.status,coveragePercent:stats.coveragePercent}});
    }
-   const total=summarize(m,facts,ids,filters);
+   const total=summarize(m,facts,eligibleIds,filters);
    await tx.auditEvent.create({data:{actor,action:'indicator.geographic.read',target:root.id,detail:{metric:m.code,domain:q.domain,purpose:q.purpose,publicationVersion:q.publicationVersion,groupBy:q.groupBy}}});
-   return {root,groupBy:q.groupBy,periodId:period.id,publicationVersion:publication.version,metric:m.code,metricVersion:m.version,dimensions:filters,synthetic:true,definitionStatus:'DRAFT_SYNTHETIC',authorityScheme:'DEMO',total,items,unmappedInstitutionCount:partitions?.unmapped.length??0,geometry:{type:'FeatureCollection',features},geometryCoverage:{expected:q.groupBy==='INSTITUTION'?0:groups.length,available:features.length,missingOrInvalid:q.groupBy==='INSTITUTION'?0:groups.length-features.length},disclaimer:'Register denominator; metric-specific eligibility, disclosure and historical approval pending. Geometry never confers authority.'};
-  },{isolationLevel:'RepeatableRead',timeout:30000});
+   return {root,groupBy:q.groupBy,periodId:period.id,publicationVersion:publication.version,metric:m.code,metricVersion:m.version,dimensions:filters,synthetic:true,definitionStatus:'DRAFT_SYNTHETIC',authorityScheme:'DEMO',eligibility:{basis:level?'STABLE_OFFERED_LEVEL':'REGISTERED_INSTITUTIONS',level:level??null,registeredInstitutionCount:ids.length,eligibleInstitutionCount:eligibleIds.length},total,items,unmappedInstitutionCount:partitions?.unmapped.length??0,geometry:{type:'FeatureCollection',features},geometryCoverage:{expected:q.groupBy==='INSTITUTION'?0:groups.length,available:features.length,missingOrInvalid:q.groupBy==='INSTITUTION'?0:groups.length-features.length},disclaimer:'Register denominator; metric-specific eligibility, disclosure and historical approval pending. Geometry never confers authority.'};
+  };
+  return existingTx?work(existingTx):this.db.$transaction(work,{isolationLevel:'RepeatableRead',timeout:30000});
  }
 }
 @ApiTags('geographic-intelligence') @ApiBearerAuth() @UseGuards(AuthGuard)
