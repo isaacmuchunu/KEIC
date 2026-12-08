@@ -45,7 +45,7 @@ export class DashboardService{
  });}
  async trend(actor:string,q:Trend){return this.run(actor,async tx=>{
   const {points,...base}=q;
-  if(points.length>8||points.some(p=>p.publicationVersion>q.publicationVersion)||new Set(points.map(p=>p.periodId+':'+p.publicationVersion)).size!==points.length)throw new BadRequestException('Invalid trend points');
+  if(points.length>8||points.some(p=>p.publicationVersion>q.publicationVersion||(p.periodId===q.periodId&&p.publicationVersion===q.publicationVersion))||new Set(points.map(p=>p.periodId+':'+p.publicationVersion)).size!==points.length)throw new BadRequestException('Invalid trend points');
   const results=[];
   for(const p of [...points,{periodId:q.periodId,publicationVersion:q.publicationVersion}]){
    const r=await this.geo.evaluate(actor,{...base,...p},tx);
