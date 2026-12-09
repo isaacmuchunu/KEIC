@@ -1,0 +1,15 @@
+import {Plus,Trash2} from 'lucide-react';
+import type {Alternative,Baseline} from './types';
+import {NumberField} from './NumberField';
+export function AllocationEditor({value:v,baseline:b,onChange}:{value:Alternative;baseline:Baseline;onChange:(p:Partial<Alternative>)=>void}){
+ const schoolOptions=b.schools.map(s=><option key={s.id} value={s.id}>{s.name} · {s.code}</option>);
+ const options=<><option value="">Select institution</option>{schoolOptions}</>;
+ return <div className="flex flex-col gap-4">
+ <div className="flex flex-col gap-2"><div className="flex items-center justify-between gap-2"><strong className="text-sm">New {b.mode==='STAFFING'?'staff posts':'capacity units'}</strong><button type="button" className="secondary" disabled={v.additions.length>=b.schools.length} onClick={()=>onChange({additions:[...v.additions,{institutionId:'',units:1}]})}><Plus size={14}/> Add allocation</button></div>
+ {v.additions.map((a,i)=><div key={i} className="grid items-end gap-2 rounded-keic border border-keic-border p-3 sm:grid-cols-[1fr_110px_auto]"><label className="field">Institution<select required value={a.institutionId} onChange={e=>onChange({additions:v.additions.map((x,j)=>i===j?{...x,institutionId:e.target.value}:x)})}>{options}</select></label><NumberField label="Units" value={a.units} min={1} max={1000000} onChange={units=>onChange({additions:v.additions.map((x,j)=>i===j?{...x,units}:x)})}/><button type="button" className="secondary" aria-label={'Remove allocation '+(i+1)} onClick={()=>onChange({additions:v.additions.filter((_,j)=>i!==j)})}><Trash2 size={15}/></button></div>)}
+ {!v.additions.length&&<small className="text-keic-muted">No new units proposed.</small>}</div>
+ {b.mode==='STAFFING'&&<div className="flex flex-col gap-2"><div className="flex items-center justify-between gap-2"><strong className="text-sm">Hypothetical teacher transfers</strong><button type="button" className="secondary" disabled={b.schools.length<2||v.transfers.length>=500} onClick={()=>onChange({transfers:[...v.transfers,{fromId:'',toId:'',units:1}]})}><Plus size={14}/> Add transfer</button></div>
+ {v.transfers.map((t,i)=><div key={i} className="grid items-end gap-2 rounded-keic border border-keic-border p-3 sm:grid-cols-[1fr_1fr_90px_auto]"><label className="field">Donor<select required value={t.fromId} onChange={e=>onChange({transfers:v.transfers.map((x,j)=>i===j?{...x,fromId:e.target.value}:x)})}>{options}</select></label><label className="field">Recipient<select required value={t.toId} onChange={e=>onChange({transfers:v.transfers.map((x,j)=>i===j?{...x,toId:e.target.value}:x)})}>{options}</select></label><NumberField label="Teachers" value={t.units} min={1} max={1000000} onChange={units=>onChange({transfers:v.transfers.map((x,j)=>i===j?{...x,units}:x)})}/><button type="button" className="secondary" aria-label={'Remove transfer '+(i+1)} onClick={()=>onChange({transfers:v.transfers.filter((_,j)=>i!==j)})}><Trash2 size={15}/></button></div>)}
+ {!v.transfers.length&&<small className="text-keic-muted">No transfers proposed. Existing donor surplus must cover outbound moves in both cases.</small>}</div>}
+ </div>
+}

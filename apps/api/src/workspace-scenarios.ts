@@ -37,7 +37,8 @@ export interface ScenarioScope{actor:string;assignmentId:string;organisationId:s
 type Loader=(q:BaselineQuery)=>Promise<Baseline>;
 const scope=(s:ScenarioScope)=>({organisationId:s.organisationId,rootId:s.rootId,periodId:s.periodId,domain:s.domain,purpose:s.purpose});
 const audit=(s:ScenarioScope)=>({assignmentId:s.assignmentId,domain:s.domain,purpose:s.purpose,rootId:s.rootId});
-const meta=(r:ScenarioRun)=>({id:r.id,title:r.title,mode:r.mode,metric:r.metric,publicationVersion:r.publicationVersion,state:r.state,version:r.version,baselineDigest:r.baselineDigest,resultDigest:r.resultDigest,createdAt:r.createdAt});
+const metadataSelect={id:true,title:true,mode:true,metric:true,publicationVersion:true,state:true,version:true,baselineDigest:true,resultDigest:true,createdAt:true} satisfies Prisma.ScenarioRunSelect;
+const meta=(r:Prisma.ScenarioRunGetPayload<{select:typeof metadataSelect}>)=>({id:r.id,title:r.title,mode:r.mode,metric:r.metric,publicationVersion:r.publicationVersion,state:r.state,version:r.version,baselineDigest:r.baselineDigest,resultDigest:r.resultDigest,createdAt:r.createdAt});
 async function find(tx:Prisma.TransactionClient,s:ScenarioScope,id:string){const r=await tx.scenarioRun.findFirst({where:{id,...scope(s)},include:{events:{orderBy:{sequence:'asc'}}}});if(!r)throw new NotFoundException();return r;}
 function actions(s:ScenarioScope,r:ScenarioRun){return r.state==='DRAFT'&&r.authorId===s.actor&&s.can('scenario:draft')?['submit']:r.state==='SUBMITTED'&&r.authorId!==s.actor&&s.can('scenario:review')?['approve','reject']:[];}
 async function verified(r:ScenarioRun,load:Loader){
@@ -47,7 +48,7 @@ async function verified(r:ScenarioRun,load:Loader){
  return {baseline:b,assumptions:r.assumptions,result};
 }
 export async function scenarioList(tx:Prisma.TransactionClient,s:ScenarioScope){
- const rows=await tx.scenarioRun.findMany({where:scope(s),orderBy:[{createdAt:'desc'},{id:'asc'}],take:101});
+ const rows=await tx.scenarioRun.findMany({where:scope(s),orderBy:[{createdAt:'desc'},{id:'asc'}],take:101,select:metadataSelect});
  await tx.auditEvent.create({data:{actor:s.actor,action:'workspace.scenario.list',target:s.rootId,detail:audit(s)}});
  return {items:rows.slice(0,100).map(meta),canCreate:s.can('scenario:draft'),synthetic:true,truncated:rows.length>100};
 }
