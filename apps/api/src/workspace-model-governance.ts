@@ -45,9 +45,9 @@ export async function modelCreate(tx:Prisma.TransactionClient,s:ModelScope,q:For
 export async function modelDetail(tx:Prisma.TransactionClient,s:ModelScope,id:string,evaluate:Evaluate){
  const r=await find(tx,s,id);let evidence:Forecast|null=null;
  try{evidence=await recheck(r,evaluate);}catch(e){if(!(e instanceof HttpException)||![400,403,404,409,503].includes(e.getStatus()))throw e;}
- const status=!evidence?'REVALIDATION_REQUIRED':r.state==='SUSPENDED'?'SUSPENDED':evidence.status==='EXPLORATORY_PROJECTION'?'BASELINE_GATE_PASSED':'BASELINE_GATE_FAILED';
+ const status=r.state==='SUSPENDED'?'SUSPENDED':!evidence?'REVALIDATION_REQUIRED':evidence.status==='EXPLORATORY_PROJECTION'?'BASELINE_GATE_PASSED':'BASELINE_GATE_FAILED';
  const current=actions(s,r).filter(a=>evidence||a==='reject'||a==='suspend').filter(a=>a!=='approve'||status==='BASELINE_GATE_PASSED');
- await tx.auditEvent.create({data:{actor:s.actor,action:'workspace.model.monitor',target:id,detail:{...audit(s),status,evidenceDigest:r.evidenceDigest}});
+ await tx.auditEvent.create({data:{actor:s.actor,action:'workspace.model.monitor',target:id,detail:{...audit(s),status,evidenceDigest:r.evidenceDigest}}});
  return {id:r.id,title:r.title,measure:r.measure,metric:r.metric,policyVersion:r.policyVersion,publicationVersion:r.publicationVersion,state:r.state,version:r.version,evidenceDigest:r.evidenceDigest,createdAt:r.createdAt,evidence,status,actions:current,events:r.events.map(e=>({sequence:e.sequence,action:e.action,rationale:e.rationale,createdAt:e.createdAt})),synthetic:true,operationalAction:false};
 }
 export async function modelDecide(tx:Prisma.TransactionClient,s:ModelScope,id:string,q:ModelDecision,evaluate:Evaluate){

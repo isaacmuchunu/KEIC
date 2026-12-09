@@ -83,3 +83,6 @@ E13-B both CI passed at 991395a. Implemented assignment-scoped matched-term enro
 
 ## E13-D scenario comparisons
 Added common latest-publication baseline, alternative constraints and deterministic adverse stress, whole-headcount conservation and donor protection, independent advisory review, immutable audit/history and Tailwind planning workspace. E13-C both CI passed at eba6e85; E13-D initial API both CI passed at 9e0c4b8. Expanded tests and requirements documentation committed; final CI must be checked. No official resource decisions or production release authorisation. See api/e13-scenarios.md.
+
+## E13-E–H
+E13-D verified both pipelines at 4cab420; E13-E uniform-cost robust allocation and governed proposal save verified both pipelines f22b6ea. E13-F evaluation evidence review/suspension and E13-G scoped comparison visualisations committed. E13-H acceptance candidate adds cross-feature browser regressions and acceptance matrix. Initial model API had TS1005 audit syntax error corrected; check latest CI. See api/e13-acceptance.md. P0/P1 formal sign-off, calibrated forecasts, continuous model monitoring/runtime rollback and E14 production pilot remain open.
