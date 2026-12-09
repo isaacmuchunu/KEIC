@@ -11,7 +11,7 @@ Copy .env.example to .env. Generate independent URL-safe hex secrets with openss
 | Increment | Engineering status | Required evidence |
 |---|---|---|
 | A Deployment | local container scaffold and health smoke workflow | approved hosting, secret manager, TLS ingress, hardened images, infrastructure review |
-| B Database | disposable replay and existing RLS tests | permanent migration history, least-privilege runtime role, comprehensive tenant/domain/geography isolation, backup/restore and failover drills |
+| B Database | frozen initial migration digest, named local DB guard, logical backup/restore drill and existing RLS tests | permanent migration history, least-privilege runtime role, comprehensive tenant/domain/geography isolation, backup/restore and failover drills |
 | C Identity | OIDC PKCE, MFA, verified direct grants | approved government IdP, lifecycle, privileged review, session revocation and MFA claim contract |
 | D Data protection | aggregate-only intake and source provenance | DPIA, retention/deletion rules, legal basis, data sharing, disclosure thresholds, incident procedures |
 | E Integration | file normalization, source contracts, identifier crosswalk, HOI return | approved KEMIS master import and actual KEMIS/TSC/KNEC schemas, credentials, rate limits, reconciliation |

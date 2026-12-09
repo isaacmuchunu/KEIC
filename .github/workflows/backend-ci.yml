@@ -94,6 +94,26 @@ jobs:
           done
           curl --fail --silent http://127.0.0.1:8000/health >/dev/null
           (cd apps/api && node --test test/spreadsheet-integration.cjs)
+      - name: Disposable logical backup and restore drill
+        env:
+          PG_CONTAINER: ${{ job.services.postgres.id }}
+          KEIC_RESTORE_DATABASE_URL: postgresql://keic:ci_only@localhost:5432/keic_ci_restore
+        run: |
+          set -euo pipefail
+          umask 077
+          backup=$(mktemp)
+          trap 'rm -f "$backup"' EXIT
+          docker exec "$PG_CONTAINER" pg_dump -U keic -d keic_ci -Fc > "$backup"
+          test -s "$backup"
+          docker exec "$PG_CONTAINER" createdb -U keic keic_ci_restore
+          docker exec -i "$PG_CONTAINER" pg_restore -U keic -d keic_ci_restore --exit-on-error < "$backup"
+          node scripts/verify-restored-db.cjs | tee recovery-evidence.json
+          docker exec "$PG_CONTAINER" dropdb -U keic keic_ci_restore
+      - uses: actions/upload-artifact@v4
+        with:
+          name: synthetic-recovery-evidence
+          path: apps/api/recovery-evidence.json
+          if-no-files-found: error
       - uses: actions/upload-artifact@v4
         with:
           name: reviewed-candidate-migration

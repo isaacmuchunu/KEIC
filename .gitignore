@@ -164,3 +164,8 @@ test-results/
 __pycache__/
 *.pyc
 .venv/
+
+# Disposable recovery evidence; no backup files in Git
+recovery-evidence.json
+*.dump
+*.backup
