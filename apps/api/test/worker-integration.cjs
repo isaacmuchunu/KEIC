@@ -1,9 +1,18 @@
 const test=require('node:test');const assert=require('node:assert/strict');const {PrismaClient}=require('@prisma/client');const {OutboxWorker,HANDLER}=require('../dist/worker/outbox');const {materialise}=require('../dist/worker/materialise');
 const db=new PrismaClient();
+const {assertMaterialiserRole}=require('../dist/domain/service-role');
+let workerDb;
 test('worker leases, historical snapshots, receipts and retry fencing',async()=>{
  assert.equal(process.env.KEIC_DISPOSABLE_DB,'YES');
  try{
-  const w=new OutboxWorker(db,materialise);
+  assert.ok(process.env.KEIC_WORKER_DB_PASSWORD);
+  const u=new URL(process.env.DATABASE_URL);u.username='keic_materialiser';u.password=process.env.KEIC_WORKER_DB_PASSWORD;
+  workerDb=new PrismaClient({datasourceUrl:u.href});await workerDb.$connect();await assertMaterialiserRole(workerDb);
+  for(const q of ['SELECT count(*) FROM "Principal"','SELECT count(*) FROM "RawImportRecord"','SELECT count(*) FROM "AuditEvent"','DELETE FROM "FactRevision" WHERE false','UPDATE "DataPublication" SET synthetic=false WHERE false','UPDATE "OutboxEvent" SET payload=\'{}\'::jsonb WHERE false','CREATE TABLE public.forbidden_worker_test(id int)']){
+   await assert.rejects(()=>workerDb.$executeRawUnsafe(q),e=>e.code==='P2010'&&e.meta?.code==='42501');
+  }
+  assert.equal(await workerDb.importBatch.count({where:{state:{not:'PUBLISHED'}}}),0);
+  const w=new OutboxWorker(workerDb,materialise);
   const [a,b]=await Promise.all([w.claim(),w.claim()]);assert.ok(a&&b);assert.notEqual(a.id,b.id);
   assert.equal(await w.process(a),'DELIVERED');assert.equal(await w.process(b),'DELIVERED');
   assert.equal(await w.process(a),'LOST_LEASE');
@@ -24,5 +33,5 @@ test('worker leases, historical snapshots, receipts and retry fencing',async()=>
   await db.outboxEvent.update({where:{id:bad.id},data:{availableAt:new Date(0),attempts:4}});
   assert.equal(await w.once(),'DEAD_LETTER');
   assert.equal(await db.eventReceipt.count({where:{eventId:bad.id}}),0);
- }finally{await db.$disconnect();}
+ }finally{await workerDb?.$disconnect();await db.$disconnect();}
 });

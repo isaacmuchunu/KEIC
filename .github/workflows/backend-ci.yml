@@ -56,7 +56,14 @@ jobs:
       - run: node --test test/rls-integration.cjs
       - run: node --test test/publication-integration.cjs
       - run: node --test test/analytics-integration.cjs
-      - run: node --test test/worker-integration.cjs
+      - name: Provision independent materialiser identity and exercise actual restricted login
+        run: |
+          set -euo pipefail
+          export KEIC_WORKER_DB_PASSWORD="$(openssl rand -hex 32)"
+          echo "::add-mask::$KEIC_WORKER_DB_PASSWORD"
+          echo "KEIC_WORKER_DB_PASSWORD=$KEIC_WORKER_DB_PASSWORD" >> "$GITHUB_ENV"
+          node scripts/provision-materialiser.cjs
+          node --test test/worker-integration.cjs
       - run: node --test test/advanced-intelligence-integration.cjs
       - run: node --test test/geographic-integration.cjs
       - run: node --test test/dashboard-integration.cjs
@@ -94,6 +101,11 @@ jobs:
           done
           curl --fail --silent http://127.0.0.1:8000/health >/dev/null
           (cd apps/api && node --test test/spreadsheet-integration.cjs && node --test test/school-master-integration.cjs && node --test test/pathway-integration.cjs && node --test test/inclusion-integration.cjs && node --test test/seismograph-integration.cjs)
+      - name: Database-authenticated reporting boundary integration
+        run: |
+          set -euo pipefail
+          node scripts/provision-reporting.cjs
+          node --test test/database-reporting-integration.cjs
       - name: Restricted role and database assurance inventory
         run: |
           set -euo pipefail

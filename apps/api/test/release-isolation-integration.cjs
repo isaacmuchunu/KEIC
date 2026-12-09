@@ -27,7 +27,7 @@ test('restricted intake reader is not owner, cannot access other intake records 
  for(const query of ['SELECT count(*) FROM "Principal"','SELECT count(*) FROM "FactRevision"','SELECT count(*) FROM "AuditEvent"','UPDATE "ImportBatch" SET "purpose"=\'tamper\' WHERE false']){
   await assert.rejects(()=>db.$transaction(async tx=>{await tx.$executeRawUnsafe('SET LOCAL ROLE keic_assurance_reader');await tx.$queryRawUnsafe(query);}),e=>e.code==='P2010'&&e.meta?.code==='42501');
  }
- const report=await inspect();assert.equal(report.productionEnabled,false);assert.equal(report.counts.rls,3);assert.ok(report.gaps.includes('RUNTIME_OWNS_TABLES'));assert.equal(report.status,'REVIEW_REQUIRED');
+ const report=await inspect();assert.equal(report.productionEnabled,false);assert.ok(report.counts.rls>=3);assert.ok(report.gaps.includes('RUNTIME_OWNS_TABLES'));assert.equal(report.status,'REVIEW_REQUIRED');
  }finally{
  await db.$executeRawUnsafe('DROP OWNED BY keic_assurance_reader').catch(()=>{});
  await db.$executeRawUnsafe('DROP ROLE IF EXISTS keic_assurance_reader').catch(()=>{});

@@ -8,22 +8,26 @@ const digest=v=>createHash('sha256').update(JSON.stringify(v)).digest('hex');
 const safe=(value,name)=>{const u=new URL(value??'');if(!['localhost','127.0.0.1','[::1]'].includes(u.hostname)||u.pathname!=='/'+name)throw Error('Explicit local CI database required');return u};
 async function snapshot(db){
  stage='table-catalogue';
- const tables=await db.$queryRaw`SELECT tablename::text AS tablename FROM pg_tables WHERE schemaname='public' ORDER BY tablename`;
+ const tables=await db.$queryRaw`SELECT schemaname::text AS schemaname,tablename::text AS tablename FROM pg_tables WHERE schemaname IN ('public','keic_private','keic_reporting') ORDER BY schemaname,tablename`;
  const result={};
- for(const {tablename} of tables){
+ for(const {schemaname,tablename} of tables){
   if(!/^[A-Za-z_][A-Za-z0-9_]*$/.test(tablename))throw Error('Unexpected table');
-  stage='table-content:'+tablename;
-  const [count]=await db.$queryRawUnsafe('SELECT count(*)::int AS n FROM "'+tablename+'"');
+  const qualified='"'+schemaname+'"."'+tablename+'"',key=schemaname==='public'?tablename:schemaname+'.'+tablename;
+  stage='table-content:'+key;
+  const [count]=await db.$queryRawUnsafe('SELECT count(*)::int AS n FROM '+qualified);
   if(count.n>50000)throw Error('Synthetic verification bound exceeded');
-  const rows=await db.$queryRawUnsafe('SELECT to_jsonb(t)::text AS row FROM "'+tablename+'" t ORDER BY to_jsonb(t)::text COLLATE "C"');
-  result[tablename]={count:count.n,digest:digest(rows.map(r=>r.row))};
+  const rows=await db.$queryRawUnsafe('SELECT to_jsonb(t)::text AS row FROM '+qualified+' t ORDER BY to_jsonb(t)::text COLLATE "C"');
+  result[key]={count:count.n,digest:digest(rows.map(r=>r.row))};
  }
  stage='schema-controls';
- const rawControls=await db.$queryRaw`SELECT 'constraint' AS kind, c.conname::text AS name, c.conrelid::regclass::text AS target, pg_get_constraintdef(c.oid) AS definition FROM pg_constraint c JOIN pg_namespace n ON n.oid=c.connamespace WHERE n.nspname='public'
- UNION ALL SELECT 'trigger', t.tgname::text, t.tgrelid::regclass::text, pg_get_triggerdef(t.oid) FROM pg_trigger t JOIN pg_class r ON r.oid=t.tgrelid JOIN pg_namespace n ON n.oid=r.relnamespace WHERE n.nspname='public' AND NOT t.tgisinternal
- UNION ALL SELECT 'policy', policyname::text, tablename::text, concat_ws('|',cmd,permissive,roles::text,qual,with_check) FROM pg_policies WHERE schemaname='public'
- UNION ALL SELECT 'index', i.indexname::text, i.tablename::text, i.indexdef FROM pg_indexes i WHERE i.schemaname='public'
- UNION ALL SELECT 'rls',relname::text,relname::text,concat_ws('|',relrowsecurity,relforcerowsecurity) FROM pg_class r JOIN pg_namespace n ON n.oid=r.relnamespace WHERE n.nspname='public' AND relkind='r'
+ const rawControls=await db.$queryRaw`SELECT 'constraint' AS kind, c.conname::text AS name, c.conrelid::regclass::text AS target, pg_get_constraintdef(c.oid) AS definition FROM pg_constraint c JOIN pg_namespace n ON n.oid=c.connamespace WHERE n.nspname IN ('public','keic_private','keic_reporting')
+ UNION ALL SELECT 'trigger', t.tgname::text, t.tgrelid::regclass::text, pg_get_triggerdef(t.oid) FROM pg_trigger t JOIN pg_class r ON r.oid=t.tgrelid JOIN pg_namespace n ON n.oid=r.relnamespace WHERE n.nspname IN ('public','keic_private','keic_reporting') AND NOT t.tgisinternal
+ UNION ALL SELECT 'policy', policyname::text, tablename::text, concat_ws('|',cmd,permissive,roles::text,qual,with_check) FROM pg_policies WHERE schemaname IN ('public','keic_private','keic_reporting')
+ UNION ALL SELECT 'index', i.indexname::text, i.tablename::text, i.indexdef FROM pg_indexes i WHERE i.schemaname IN ('public','keic_private','keic_reporting')
+ UNION ALL SELECT 'rls',relname::text,relname::text,concat_ws('|',relrowsecurity,relforcerowsecurity) FROM pg_class r JOIN pg_namespace n ON n.oid=r.relnamespace WHERE n.nspname IN ('public','keic_private','keic_reporting') AND relkind='r'
+ UNION ALL SELECT 'function',p.proname::text,n.nspname::text,concat_ws('|',pg_get_functiondef(p.oid),pg_get_userbyid(p.proowner),p.proacl::text) FROM pg_proc p JOIN pg_namespace n ON n.oid=p.pronamespace WHERE n.nspname='keic_reporting'
+ UNION ALL SELECT 'table-owner',r.relname::text,n.nspname::text,concat_ws('|',pg_get_userbyid(r.relowner),r.relacl::text) FROM pg_class r JOIN pg_namespace n ON n.oid=r.relnamespace WHERE n.nspname IN ('public','keic_private','keic_reporting') AND r.relkind='r'
+ UNION ALL SELECT 'schema-owner',n.nspname::text,n.nspname::text,concat_ws('|',pg_get_userbyid(n.nspowner),n.nspacl::text) FROM pg_namespace n WHERE n.nspname IN ('keic_private','keic_reporting')
  ORDER BY 1,2,3,4`;
  // pg_dump reparses the deparsed expression and flattens the initial nested AND.
  // Normalize only the five observed, precisely identified associative range groups.

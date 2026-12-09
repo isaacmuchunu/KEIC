@@ -73,3 +73,6 @@ See [controlled pilot architecture](docs/architecture/e14-pilot.md) and [stakeho
 
 ## Release assurance remediation
 See [independent assessment plan](docs/assurance/assessment-plan.md) and [unexecuted UAT register](docs/assurance/uat-register.csv). Synthetic role and scale evidence does not authorize production.
+
+## Database isolation engineering
+See [database service identity cutover](docs/architecture/production-database-isolation.md). The isolated stack requires an independent `KEIC_WORKER_DB_PASSWORD` in addition to the owner and parser secrets. The materialiser runs under its own role; full API/write-path database isolation and live deployment are not yet enabled.

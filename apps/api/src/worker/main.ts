@@ -1,3 +1,4 @@
+import {assertMaterialiserRole} from '../domain/service-role';
 import 'dotenv/config';
 import {assertSyntheticRuntime,assertDatabaseIdentity} from '../domain/runtime-boundary';
 import {writeFile,rename,unlink} from 'node:fs/promises';
@@ -13,6 +14,7 @@ async function main(){
  process.once('SIGINT',shutdown);process.once('SIGTERM',shutdown);
  try{
   await db.$connect();const [identity]=await db.$queryRaw<{name:string;schema:string}[]>`SELECT current_database() AS name,current_schema() AS schema`;assertDatabaseIdentity(runtime.databaseName,identity);
+  if(!process.argv.includes('--risk'))await assertMaterialiserRole(db);
   const worker=process.argv.includes('--risk')?riskWorker(db,process.env.KEIC_RISK_WORKER_PRINCIPAL_ID??''):new OutboxWorker(db,materialise);
   do{
    const result=await worker.once();

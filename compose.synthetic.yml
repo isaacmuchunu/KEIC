@@ -55,8 +55,10 @@ services:
       retries: 15
   db-init:
     build: ./apps/api
-    command: ["sh", "-c", "node scripts/verify-db.cjs && node scripts/seed.cjs"]
-    environment: *api-env
+    command: ["sh", "-c", "node scripts/verify-db.cjs && node scripts/seed.cjs && node scripts/provision-materialiser.cjs && node scripts/provision-reporting.cjs"]
+    environment:
+      <<: *api-env
+      KEIC_WORKER_DB_PASSWORD: ${KEIC_WORKER_DB_PASSWORD:?Set independent worker database password}
     networks: [data]
     depends_on:
       db:
@@ -89,7 +91,9 @@ services:
   worker:
     build: ./apps/api
     command: ["node", "dist/worker/main.js"]
-    environment: *api-env
+    environment:
+      <<: *api-env
+      DATABASE_URL: postgresql://keic_materialiser:${KEIC_WORKER_DB_PASSWORD:?Set independent worker database password}@db:5432/keic_synthetic?connection_limit=4
     networks: [data]
     depends_on:
       db-init:

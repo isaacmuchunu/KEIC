@@ -1,0 +1,12 @@
+import type {PrismaClient} from '@prisma/client';
+export async function assertMaterialiserRole(db:PrismaClient){
+ const [r]=await db.$queryRaw<{name:string;session:string;superuser:boolean;bypass:boolean;createDb:boolean;createRole:boolean;replication:boolean;owns:boolean;members:boolean;raw:boolean;principal:boolean;publicationWrite:boolean;ddl:boolean}[]>`
+ SELECT current_user::text AS name,session_user::text AS session,rolsuper AS superuser,rolbypassrls AS bypass,rolcreatedb AS "createDb",rolcreaterole AS "createRole",rolreplication AS replication,
+ EXISTS(SELECT 1 FROM pg_class c JOIN pg_namespace n ON n.oid=c.relnamespace WHERE n.nspname='public' AND pg_has_role(c.relowner,'MEMBER')) AS owns,
+ EXISTS(SELECT 1 FROM pg_auth_members WHERE member=pg_roles.oid) AS members,
+ has_table_privilege('public."RawImportRecord"','SELECT') AS raw,
+ has_table_privilege('public."Principal"','SELECT') AS principal,
+ has_table_privilege('public."DataPublication"','INSERT,UPDATE,DELETE') AS "publicationWrite",
+ has_schema_privilege('public','CREATE') AS ddl FROM pg_roles WHERE rolname=current_user`;
+ if(!r||r.name!=='keic_materialiser'||r.session!==r.name||r.superuser||r.bypass||r.createDb||r.createRole||r.replication||r.owns||r.members||r.raw||r.principal||r.publicationWrite||r.ddl)throw Error('Materialiser database identity or privilege boundary invalid');
+}
