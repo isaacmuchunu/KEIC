@@ -43,7 +43,7 @@ CREATE UNIQUE INDEX "GovernedModelEvent_modelId_sequence_key" ON "GovernedModelE
 ALTER TABLE "GovernedModelEvent" ADD FOREIGN KEY ("modelId") REFERENCES "GovernedModelVersion"(id) ON DELETE RESTRICT ON UPDATE CASCADE;
 ALTER TABLE "GovernedModelEvent" ADD FOREIGN KEY ("actorId") REFERENCES "Principal"(id) ON DELETE RESTRICT;
 ALTER TABLE "GovernedModelEvent" ADD FOREIGN KEY ("assignmentId") REFERENCES "RoleAssignment"(id) ON DELETE RESTRICT;
-ALTER TABLE "GovernedModelEvent" ADD CONSTRAINT "governed_model_event" CHECK (sequence BETWEEN 1 AND 3 AND action IN ('approve','reject','suspend','retire') AND length(trim(rationale))>=5);
+ALTER TABLE "GovernedModelEvent" ADD CONSTRAINT "governed_model_event" CHECK (sequence >= 1 AND sequence <= 3 AND action IN ('approve','reject','suspend','retire') AND length(trim(rationale))>=5);
 CREATE TRIGGER keic_governed_model_event_immutable BEFORE UPDATE OR DELETE ON "GovernedModelEvent" FOR EACH ROW EXECUTE FUNCTION keic_immutable_record();
 CREATE TABLE "GovernedModelCheck" (
  "id" TEXT NOT NULL,
@@ -63,5 +63,5 @@ ALTER TABLE "GovernedModelCheck" ADD FOREIGN KEY ("modelId") REFERENCES "Governe
 ALTER TABLE "GovernedModelCheck" ADD FOREIGN KEY ("actorId") REFERENCES "Principal"(id) ON DELETE RESTRICT;
 ALTER TABLE "GovernedModelCheck" ADD FOREIGN KEY ("assignmentId") REFERENCES "RoleAssignment"(id) ON DELETE RESTRICT;
 ALTER TABLE "GovernedModelCheck" ADD FOREIGN KEY ("publicationVersion") REFERENCES "DataPublication"(version) ON DELETE RESTRICT;
-ALTER TABLE "GovernedModelCheck" ADD CONSTRAINT "governed_model_check" CHECK ("modelRevision" BETWEEN 0 AND 3 AND status IN ('CURRENT','REVIEW_REQUIRED','UNAVAILABLE','INACTIVE') AND "evidenceDigest" ~ '^[a-f0-9]{64}$' AND jsonb_typeof(evidence)='object');
+ALTER TABLE "GovernedModelCheck" ADD CONSTRAINT "governed_model_check" CHECK ("modelRevision" >= 0 AND "modelRevision" <= 3 AND status IN ('CURRENT','REVIEW_REQUIRED','UNAVAILABLE','INACTIVE') AND "evidenceDigest" ~ '^[a-f0-9]{64}$' AND jsonb_typeof(evidence)='object');
 CREATE TRIGGER keic_governed_model_check_immutable BEFORE UPDATE OR DELETE ON "GovernedModelCheck" FOR EACH ROW EXECUTE FUNCTION keic_immutable_record();
