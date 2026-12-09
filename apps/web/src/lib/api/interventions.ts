@@ -1,3 +1,4 @@
+import type {Execution,Versioned,AssignmentInput,TaskInput,EvidenceInput} from '../../features/interventions/execution/types';
 import {api,params} from './http';
 import type {SectionQuery} from './workspace';
 import type {InterventionRegister,InterventionDetail,Recommendation,ProposalInput,MutationResult,WorkflowInput,DecisionInput} from '../../features/interventions/types';
@@ -7,6 +8,11 @@ export function interventionRepository(token:string,assignmentId:string,q:Sectio
  const read=<T>(p:string,signal?:AbortSignal)=>api<T>(token,p+'?'+params(q),signal);
  const write=(p:string,body:object)=>api<MutationResult>(token,p,undefined,{...q,institutionId:q.rootId,...body});
  return {
+  execution:(id:string,signal?:AbortSignal)=>read<Execution>(path(id)+'/execution',signal),
+  assign:(id:string,input:AssignmentInput)=>write(path(id)+'/assign',input),
+  task:(id:string,taskId:string,input:TaskInput)=>write(path(id)+'/tasks/'+encodeURIComponent(taskId)+'/actions',input),
+  evidence:(id:string,taskId:string,input:EvidenceInput)=>write(path(id)+'/tasks/'+encodeURIComponent(taskId)+'/evidence',input),
+  complete:(id:string,input:Versioned)=>write(path(id)+'/complete',input),
   list:(signal?:AbortSignal)=>read<InterventionRegister>(base,signal),
   detail:(id:string,signal?:AbortSignal)=>read<InterventionDetail>(path(id),signal),
   recommend:(caseId:string,signal?:AbortSignal)=>read<Recommendation>(base+'/recommendations/'+encodeURIComponent(caseId),signal),
