@@ -227,6 +227,17 @@ export class WorkspaceService{
  async qaDetail(actor:string,assignmentId:string,id:string,q:DataQuery){return this.run(actor,async tx=>qaDetail(tx,await this.qaScope(tx,actor,assignmentId,q),id));}
  async qaCreate(actor:string,assignmentId:string,q:QaCreateQuery){return this.dataWrite(actor,async tx=>qaCreate(tx,await this.qaScope(tx,actor,assignmentId,q),q));}
  async qaMutate(actor:string,assignmentId:string,id:string,q:QaMutationQuery){return this.dataWrite(actor,async tx=>qaMutate(tx,await this.qaScope(tx,actor,assignmentId,q),id,q));}
+ async institutionIdentity(actor:string,assignmentId:string,schoolId:string,q:DataQuery){return this.run(actor,async tx=>{
+  const a=(await this.assignments(tx,actor,assignmentId))[0];
+  if(!a||rootOf(a)?.id!==q.rootId||!can(a,q.domain,q.purpose,'registry:read'))throw new NotFoundException();
+  const {schools}=await this.sectionScope(tx,a,q);
+  if(!schools.includes(schoolId))throw new NotFoundException();
+  const period=await tx.academicPeriod.findUniqueOrThrow({where:{id:q.periodId}});
+  const school=await tx.institution.findFirst({where:{id:schoolId,code:{startsWith:'DEMO-'}},select:{id:true,name:true,code:true,offeredLevels:{where:{validFrom:{lte:period.startsAt},OR:[{validUntil:null},{validUntil:{gte:period.endsAt}}]},select:{level:true},orderBy:{level:'asc'}}}});
+  if(!school)throw new NotFoundException();
+  await tx.auditEvent.create({data:{actor,action:'workspace.institution.identity',target:schoolId,detail:{assignmentId,rootId:q.rootId,domain:q.domain,purpose:q.purpose,periodId:q.periodId}}});
+  return {school:{id:school.id,name:school.name,code:school.code,levels:[...new Set(school.offeredLevels.map(l=>l.level))]},synthetic:true};
+ });}
  async administration(actor:string,assignmentId:string,q:DataQuery){return this.run(actor,async tx=>{
   const a=(await this.assignments(tx,actor,assignmentId))[0];
   if(!a||rootOf(a)?.id!==q.rootId||!adminPermissions.some(p=>can(a,q.domain,q.purpose,p)))throw new NotFoundException();
@@ -594,6 +605,7 @@ export class WorkspaceController{
  @Post(':assignmentId/rules/:ruleId/decisions') @Header('Cache-Control','no-store') ruleDecision(@Req() r:ActorRequest,@Param('assignmentId',ParseUUIDPipe) id:string,@Param('ruleId',ParseUUIDPipe) rid:string,@Body() q:RuleDecision){return this.service.ruleDecision(r.actor,id,rid,q);}
  @Get(':assignmentId/inbox') @Header('Cache-Control','no-store') inbox(@Req() r:ActorRequest,@Param('assignmentId',ParseUUIDPipe) id:string,@Query() q:DataQuery){return this.service.inbox(r.actor,id,q);}
  @Post(':assignmentId/inbox/:notificationId/read') @Header('Cache-Control','no-store') inboxRead(@Req() r:ActorRequest,@Param('assignmentId',ParseUUIDPipe) id:string,@Param('notificationId',ParseUUIDPipe) nid:string,@Body() q:DataQuery){return this.service.inboxRead(r.actor,id,nid,q);}
+ @Get(':assignmentId/institutions/:schoolId/identity') @Header('Cache-Control','no-store') institutionIdentity(@Req() r:ActorRequest,@Param('assignmentId',ParseUUIDPipe) id:string,@Param('schoolId',ParseUUIDPipe) sid:string,@Query() q:DataQuery){return this.service.institutionIdentity(r.actor,id,sid,q);}
  @Get(':assignmentId/administration') @Header('Cache-Control','no-store') administration(@Req() r:ActorRequest,@Param('assignmentId',ParseUUIDPipe) id:string,@Query() q:DataQuery){return this.service.administration(r.actor,id,q);}
  @Get(':assignmentId/activity') @Header('Cache-Control','no-store') activity(@Req() r:ActorRequest,@Param('assignmentId',ParseUUIDPipe) id:string,@Query() q:DataQuery){return this.service.activity(r.actor,id,q);}
  @Get(':assignmentId/export') @Header('Cache-Control','no-store') exportReport(@Req() r:ActorRequest,@Param('assignmentId',ParseUUIDPipe) id:string,@Query() q:ReportQuery){return this.service.exportReport(r.actor,id,q);}
