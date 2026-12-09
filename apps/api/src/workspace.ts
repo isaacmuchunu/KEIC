@@ -1,3 +1,4 @@
+import {PolicyInput,evaluatePolicy} from './workspace-policy';
 import {readSeismograph} from './workspace-seismograph';
 import {researchIntent,researchBrief,seismographBrief} from './domain/research-assistant';
 import {profileFor} from './domain/advanced-profile';
@@ -65,6 +66,7 @@ class SeismographQuery extends SectionQuery{
  @IsOptional() @IsUUID() previousPeriodId?:string;
  @IsOptional() @Type(()=>Number) @IsInt() @Min(1) @Max(2147483647) graphVersion?:number;
 }
+class PolicyRequest extends IntersectionType(SectionQuery,PolicyInput){}
 class GenomeQuery extends SectionQuery{
  @IsOptional() @IsUUID() schoolId?:string;
  @IsOptional() @Type(()=>Number) @IsInt() @Min(1) @Max(6) history?:number;
@@ -557,6 +559,17 @@ export class WorkspaceService{
   const load=(v:BaselineQuery)=>{if(v.rootId!==s.rootId||v.periodId!==s.periodId||v.domain!==s.domain||v.purpose!==s.purpose)throw new NotFoundException();return loadScenarioBaseline(tx,v,schools);};
   return {s,load};
  }
+ async policySimulation(actor:string,assignmentId:string,q:PolicyRequest){return this.run(actor,async tx=>{
+  if(q.domain!=='LEARNERS')throw new NotFoundException();
+  // Each domain must independently resolve through the same selected assignment and purpose.
+  const learners=await this.scenarioScope(tx,actor,assignmentId,q);
+  const workforce=await this.scenarioScope(tx,actor,assignmentId,{...q,domain:'WORKFORCE'});
+  const infrastructure=await this.scenarioScope(tx,actor,assignmentId,{...q,domain:'INFRASTRUCTURE'});
+  if(!workforce.s.can('scenario:optimise')||!infrastructure.s.can('scenario:optimise'))throw new NotFoundException();
+  const result=await evaluatePolicy(q,v=>v.domain==='LEARNERS'?learners.load(v):v.domain==='WORKFORCE'?workforce.load(v):infrastructure.load(v));
+  await tx.auditEvent.create({data:{actor,action:'workspace.policy.simulate',target:q.rootId,detail:{assignmentId,purpose:q.purpose,periodId:q.periodId,publicationVersion:q.publicationVersion,baselineDigest:result.baselineDigest,resultDigest:result.resultDigest,policyVersion:result.policyVersion}}});
+  return result;
+ });}
  async optimise(actor:string,assignmentId:string,q:OptimisationRequest){return this.run(actor,async tx=>{
   const {s,load}=await this.scenarioScope(tx,actor,assignmentId,q);
   if(!s.can('scenario:optimise'))throw new NotFoundException();
@@ -733,6 +746,7 @@ export class WorkspaceController{
  @Post(':assignmentId/qa/:visitId/actions') @Header('Cache-Control','no-store') qaMutate(@Req() r:ActorRequest,@Param('assignmentId',ParseUUIDPipe) id:string,@Param('visitId',ParseUUIDPipe) vid:string,@Body() q:QaMutationQuery){return this.service.qaMutate(r.actor,id,vid,q);}
  @Post(':assignmentId/scenarios/optimise') @Header('Cache-Control','no-store') optimise(@Req() r:ActorRequest,@Param('assignmentId',ParseUUIDPipe) id:string,@Body() q:OptimisationRequest){return this.service.optimise(r.actor,id,q);}
  @Post(':assignmentId/scenarios/optimise/save') @Header('Cache-Control','no-store') saveOptimisation(@Req() r:ActorRequest,@Param('assignmentId',ParseUUIDPipe) id:string,@Body() q:OptimisationSaveRequest){return this.service.saveOptimisation(r.actor,id,q);}
+ @Post(':assignmentId/policy-simulation') @Header('Cache-Control','no-store') policySimulation(@Req() r:ActorRequest,@Param('assignmentId',ParseUUIDPipe) id:string,@Body() q:PolicyRequest){return this.service.policySimulation(r.actor,id,q);}
  @Get(':assignmentId/scenarios/baseline') @Header('Cache-Control','no-store') scenarioBaseline(@Req() r:ActorRequest,@Param('assignmentId',ParseUUIDPipe) id:string,@Query() q:ScenarioBaselineRequest){return this.service.scenarioBaseline(r.actor,id,q);}
  @Get(':assignmentId/scenarios') @Header('Cache-Control','no-store') scenarioList(@Req() r:ActorRequest,@Param('assignmentId',ParseUUIDPipe) id:string,@Query() q:DataQuery){return this.service.scenarioList(r.actor,id,q);}
  @Post(':assignmentId/scenarios') @Header('Cache-Control','no-store') scenarioCreate(@Req() r:ActorRequest,@Param('assignmentId',ParseUUIDPipe) id:string,@Body() q:ScenarioCreateRequest){return this.service.scenarioCreate(r.actor,id,q);}

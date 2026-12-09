@@ -40,6 +40,18 @@ test('scenario uses shared published school baseline, enforces geography and ind
  const generatedDetail=await ws.scenarioDetail(reviewer.id,review.id,generated.id,base);assert.equal(generatedDetail.content.optimisation.proposalDigest,opt.proposalDigest);assert.equal(generatedDetail.content.optimisation.policy.maxTransferredUnits,10);
  await assert.rejects(()=>ws.scenarioCreate(author.id,grant.id,{...request,requestId:generatedRequest.requestId,title:generatedRequest.title,assumptions:opt.assumptions}),e=>e.getStatus()===409);
  const before=await db.factRevision.count(),riskCount=await db.riskCase.count();
+ const noInvestment={name:'No investment',enrolmentGrowthBps:500,staffGrowthBps:0,facilityGrowthBps:0,staffBudgetKes:0,facilityBudgetKes:0,maxHires:0,maxTransfers:0,maxSeats:0,hireCostKes:300,transferCostKes:100,seatCostKes:20};
+ const portfolio={...q(cases[0]),gradeCode:'G2',sexCode:'F',staffCategory:'ALL',facilityCategory:'CLASSROOM',years:2,budgetKes:1500,growthStressBps:1000,costStressBps:2000,alternatives:[noInvestment,{...noInvestment,name:'Balanced investment',staffBudgetKes:1000,facilityBudgetKes:500,maxHires:2,maxTransfers:10,maxSeats:20}]};
+ const policyResult=await ws.policySimulation(author.id,grant.id,portfolio);
+ assert.equal(policyResult.baseline.enrolment,250);assert.equal(policyResult.operationalAction,false);assert.equal(policyResult.alternatives[1].stress.feasible,true);assert.match(policyResult.resultDigest,/^[a-f0-9]{64}$/);
+ await assert.rejects(()=>ws.policySimulation(author.id,narrow.id,portfolio),e=>e.getStatus()===404);
+ await assert.rejects(()=>ws.policySimulation(reviewer.id,wrong.id,portfolio),e=>e.getStatus()===404);
+ await assert.rejects(()=>ws.policySimulation(author.id,grant.id,{...portfolio,expectedBaselineDigest:'0'.repeat(64)}),e=>e.getStatus()===409);
+ await assert.rejects(()=>ws.policySimulation(author.id,grant.id,{...portfolio,budgetKes:1499}),e=>e.getStatus()===400);
+ await assert.rejects(()=>ws.policySimulation(author.id,grant.id,{...portfolio,publicationVersion:latest.version-1}),e=>e.getStatus()===409);
+ await assert.rejects(()=>ws.policySimulation(author.id,grant.id,{...portfolio,sexCode:'M'}),e=>e.getStatus()===409);
+ assert.equal((await ws.policySimulation(author.id,grant.id,{...portfolio,expectedBaselineDigest:policyResult.baselineDigest})).resultDigest,policyResult.resultDigest);
+
  await assert.rejects(()=>ws.scenarioCreate(author.id,grant.id,{...request,baselineDigest:'0'.repeat(64)}),e=>e.getStatus()===409);
  const x=await ws.scenarioCreate(author.id,grant.id,request);assert.equal(x.state,'DRAFT');assert.equal((await ws.scenarioCreate(author.id,grant.id,request)).id,x.id);
  await assert.rejects(()=>ws.scenarioCreate(author.id,grant.id,{...request,title:'Different assumptions'}),e=>e.getStatus()===409);
