@@ -29,7 +29,7 @@ const include={organisation:true,role:{include:{permissions:{include:{permission
 type Assignment=Prisma.RoleAssignmentGetPayload<{include:typeof include}>;
 const permissions=(a:Assignment)=>a.role.permissions.map(p=>p.permission.code);
 const rootOf=(a:Assignment)=>a.jurisdiction? a.jurisdiction : a.institution?{...a.institution,tier:'INSTITUTION' as const}:null;
-const can=(a:Assignment,domain:Domain,purpose:string,permission:string)=>permissions(a).includes(permission)&&a.entitlements.some(e=>e.domain===domain&&e.purpose===purpose&&e.sensitivity==='INTERNAL')&&(a.organisation.code!=='TSC'||domain==='WORKFORCE');
+const can=(a:Assignment,domain:Domain,purpose:string,permission:string)=>permissions(a).includes(permission)&&a.entitlements.some(e=>e.domain===domain&&e.purpose===purpose&&e.sensitivity==='INTERNAL')&&(!['TSC','DEMO-TSC'].includes(a.organisation.code)||domain==='WORKFORCE');
 const groupFor=(tier:Tier):Tier=>({NATIONAL:'COUNTY',REGION:'COUNTY',COUNTY:'SUBCOUNTY',SUBCOUNTY:'INSTITUTION',INSTITUTION:'INSTITUTION'} as const)[tier];
 @Injectable()
 export class WorkspaceService{

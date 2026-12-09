@@ -31,6 +31,16 @@ test('workspace context isolates national, county, subcounty and institution ass
  const section=await service.section(county.id,c.id,'freshness',sq);assert.equal(section.root.id,kiambu.id);assert.ok(section.result.sources.length>0);
  await assert.rejects(()=>service.section(county.id,c.id,'freshness',{...sq,rootId:root.id}),e=>e.getStatus()===404);
  await assert.rejects(()=>service.section(scde.id,a.id,'freshness',sq),e=>e.getStatus()===404);
+ const tscOrg=await db.organisation.create({data:{code:'DEMO-TSC',name:'Synthetic teachers commission'}});
+ const tscRole=await db.accessRole.create({data:{organisationId:tscOrg.id,code:'DEMO-TSC-CDE',name:'Synthetic TSC county director'}});
+ const geoPerm=await db.permission.findUniqueOrThrow({where:{code:'indicator:geographic:read'}});
+ await db.rolePermission.create({data:{roleId:tscRole.id,permissionId:geoPerm.id}});
+ const tsc=await db.principal.create({data:{subject:'demo-e12-tsc',issuer:'https://keic.invalid/test'}});
+ const ta=await db.roleAssignment.create({data:{principalId:tsc.id,organisationId:tscOrg.id,roleId:tscRole.id,jurisdictionId:kiambu.id,authorityScheme:'DEMO',validFrom:new Date('2026-01-01'),grantedBy:'fixture',entitlements:{create:[{domain:'WORKFORCE',purpose:'DEMO',sensitivity:'INTERNAL'},{domain:'LEARNERS',purpose:'DEMO',sensitivity:'INTERNAL'}]}}});
+ assert.deepEqual((await service.bootstrap(tsc.id)).contexts[0].grants.map(g=>g.domain),['WORKFORCE']);
+ await assert.rejects(()=>service.report(tsc.id,ta.id,{...q,rootId:kiambu.id}),e=>e.getStatus()===404);
+ await assert.rejects(()=>service.report(tsc.id,ta.id,{...q,rootId:root.id,domain:'WORKFORCE',metric:'teacher_coverage',dimensions:'{"staffCategory":"ALL","measureUnit":"HEADCOUNT"}'}),e=>e.getStatus()===404);
+ const tr=await service.report(tsc.id,ta.id,{...q,rootId:kiambu.id,domain:'WORKFORCE',metric:'teacher_coverage',dimensions:'{"staffCategory":"ALL","measureUnit":"HEADCOUNT"}'});assert.equal(tr.root.id,kiambu.id);
  const hc=(await service.bootstrap(hoi.id)).contexts.find(x=>x.root.tier==='INSTITUTION');assert.ok(hc);
  assert.equal((await service.report(hoi.id,hc.id,{...q,rootId:hc.root.id})).kind,'INSTITUTION');
 }finally{await db.$disconnect()}});

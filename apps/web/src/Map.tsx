@@ -26,15 +26,21 @@ export function ScopeMap({report,onDrill}:{report:GeographicReport;onDrill:(id:s
     [...source.features,...boundary.features].forEach(f=>extend(f.geometry.coordinates));
     if(!bounds.isEmpty()){map.fitBounds(bounds,{padding:32,maxZoom:13,duration:0});}
     map.on('click','area-fill',e=>{const id=e.features?.[0]?.properties.id;if(typeof id==='string')callback.current(id);});
-    map.on('mouseenter','area-fill',()=>{if(map)map.getCanvas().style.cursor='pointer'});
-    map.on('mouseleave','area-fill',()=>{if(map)map.getCanvas().style.cursor=''});
+    const popup=new maplibregl.Popup({closeButton:false,closeOnClick:false,offset:12});
+    map.on('mousemove','area-fill',e=>{
+     if(!map)return;const f=e.features?.[0];if(!f)return;map.getCanvas().style.cursor='pointer';
+     const item=report.items.find(i=>i.id===f.properties.id);if(!item)return;
+     const node=document.createElement('div');const title=document.createElement('strong');title.textContent=item.name;const detail=document.createElement('div');detail.textContent=item.statistics.value===null?'No data':Number(item.statistics.value).toLocaleString('en-KE',{maximumFractionDigits:2})+(item.statistics.unit==='percent'?'%':'')+' · '+item.statistics.status.toLowerCase();
+     node.append(title,detail);popup.setLngLat(e.lngLat).setDOMContent(node).addTo(map);
+    });
+    map.on('mouseleave','area-fill',()=>{if(map)map.getCanvas().style.cursor='';popup.remove()});
    });
    map.on('error',()=>{if(!disposed)setFailed(true)});
   }catch{setFailed(true);}
   return()=>{disposed=true;map?.remove()};
  // Report identity changes only after a fresh authorised fetch.
  },[report,has]);
- return <div className="map-shell"><div className="map-toolbar"><span className="map-tag">{report.root.name} · {report.groupBy.toLowerCase()}</span><span>{report.geometryCoverage.available}/{report.geometryCoverage.expected} child boundaries</span></div>
+ return <div className="map-shell" data-testid="scope-map" data-root-id={report.root.id} data-feature-count={features.features.length}><div className="map-toolbar"><span className="map-tag">{report.root.name} · {report.groupBy.toLowerCase()}</span><span>{report.geometryCoverage.available}/{report.geometryCoverage.expected} child boundaries</span></div>
  {has?<div className="map-stage"><div ref={container} className="map-canvas" aria-label={'Map of '+report.root.name}/>{failed&&<div className="map-message overlay">Map rendering unavailable. Use the geographic register below.</div>}</div>:<div className="map-stage map-message"><strong>No verified or eligible geometry loaded</strong><span>Only boundaries authorised for this workspace can appear. Explore the geographic register below.</span></div>}
  {root?.properties.proxy&&<div className="map-note">Root outline is a provisional cartographic proxy.</div>}
  {features.features.some(f=>f.properties.proxy)&&<div className="map-note">Some child boundaries are provisional proxies.</div>}
