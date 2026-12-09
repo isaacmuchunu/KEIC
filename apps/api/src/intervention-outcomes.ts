@@ -13,13 +13,13 @@ class Versioned extends RiskScope{
  @IsInt() @Min(0) @Max(2147483646) expectedVersion:number;
  @IsString() @Length(5,500) rationale:string;
 }
-class Verify extends Versioned{
+export class Verify extends Versioned{
  @IsUUID() followupId:string;
  @IsEnum(VerificationResult) decision:VerificationResult;
  @IsString() @Length(10,1000) limitations:string;
  @IsBoolean() evidenceReviewed:boolean;
 }
-class Correct extends Versioned{
+export class Correct extends Versioned{
  @IsIn(['return_for_work','reopen','close']) action:'return_for_work'|'reopen'|'close';
 }
 @Injectable()
@@ -28,7 +28,7 @@ export class InterventionOutcomeService{
  private async independent(tx:Prisma.TransactionClient,actor:string,id:string,authorId:string,approvers:string[]){
   if(actor===authorId||approvers.includes(actor)||await tx.interventionTask.count({where:{interventionId:id,assigneeId:actor}})||await tx.interventionEvidence.count({where:{interventionId:id,submittedBy:actor}}))throw new ForbiddenException('Independent verifier required');
  }
- async verify(actor:string,id:string,q:Verify){return this.risk.run(actor,async tx=>{
+ async verify(actor:string,id:string,q:Verify,existingTx?:Prisma.TransactionClient){const work=async(tx:Prisma.TransactionClient)=>{
   await this.risk.authorise(tx,actor,q,'intervention:verify');const {i,c,p}=await this.interventions.scoped(tx,id,q);
   if(i.version!==q.expectedVersion||i.state!=='AWAITING_VERIFICATION'||c.state!=='VERIFIED')throw new ConflictException('Current completed intervention required');
   await this.independent(tx,actor,id,p.authorId,p.decisions.map(d=>d.actorId));
@@ -69,8 +69,8 @@ export class InterventionOutcomeService{
   const outcome=await tx.outcomeVerification.create({data:{interventionId:id,baselineId:a.id,followupId:b.id,verifierId:actor,implementationSequence:completion.sequence,result:q.decision,conclusion:q.rationale,limitations:q.limitations,measurement}});
   const result=await this.interventions.transition(tx,id,i.version,i.state,q.decision==='ACCEPTED'?'VERIFIED':'AWAITING_VERIFICATION','OUTCOME_'+q.decision,actor,q.rationale);
   return {...result,outcomeId:outcome.id,measurement};
- });}
- async correct(actor:string,id:string,q:Correct){return this.risk.run(actor,async tx=>{
+ };return existingTx?work(existingTx):this.risk.run(actor,work);}
+ async correct(actor:string,id:string,q:Correct,existingTx?:Prisma.TransactionClient){const work=async(tx:Prisma.TransactionClient)=>{
   await this.risk.authorise(tx,actor,q,'intervention:verify');const {i,c,p}=await this.interventions.scoped(tx,id,q);
   if(i.version!==q.expectedVersion)throw new ConflictException('Stale intervention version');
   await this.independent(tx,actor,id,p.authorId,p.decisions.map(d=>d.actorId));
@@ -84,7 +84,7 @@ export class InterventionOutcomeService{
   const changed=await tx.interventionTask.updateMany({where:{interventionId:id,proposalId:p.id,state:'COMPLETED'},data:{state:'PENDING',completedAt:null,attempt:{increment:1},version:{increment:1}}});
   if(!changed.count)throw new ConflictException('No completed tasks to reopen');
   return this.interventions.transition(tx,id,i.version,i.state,'IN_PROGRESS',q.action.toUpperCase(),actor,q.rationale);
- });}
+ };return existingTx?work(existingTx):this.risk.run(actor,work);}
  async read(actor:string,id:string,q:RiskScope){return this.risk.run(actor,async tx=>{
   await this.risk.authorise(tx,actor,q,'intervention:read');await this.interventions.scoped(tx,id,q);
   const items=await tx.outcomeVerification.findMany({where:{interventionId:id},orderBy:{verifiedAt:'desc'},take:100});
