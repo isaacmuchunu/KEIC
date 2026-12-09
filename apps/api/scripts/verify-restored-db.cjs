@@ -19,11 +19,21 @@ async function snapshot(db){
   result[tablename]={count:count.n,digest:digest(rows.map(r=>r.row))};
  }
  stage='schema-controls';
- const controls=await db.$queryRaw`SELECT 'constraint' AS kind, c.conname::text AS name, c.conrelid::regclass::text AS target, pg_get_constraintdef(c.oid) AS definition FROM pg_constraint c JOIN pg_namespace n ON n.oid=c.connamespace WHERE n.nspname='public'
+ const rawControls=await db.$queryRaw`SELECT 'constraint' AS kind, c.conname::text AS name, c.conrelid::regclass::text AS target, pg_get_constraintdef(c.oid) AS definition FROM pg_constraint c JOIN pg_namespace n ON n.oid=c.connamespace WHERE n.nspname='public'
  UNION ALL SELECT 'trigger', t.tgname::text, t.tgrelid::regclass::text, pg_get_triggerdef(t.oid) FROM pg_trigger t JOIN pg_class r ON r.oid=t.tgrelid JOIN pg_namespace n ON n.oid=r.relnamespace WHERE n.nspname='public' AND NOT t.tgisinternal
  UNION ALL SELECT 'policy', policyname::text, tablename::text, concat_ws('|',cmd,permissive,roles::text,qual,with_check) FROM pg_policies WHERE schemaname='public'
  UNION ALL SELECT 'rls',relname::text,relname::text,concat_ws('|',relrowsecurity,relforcerowsecurity) FROM pg_class r JOIN pg_namespace n ON n.oid=r.relnamespace WHERE n.nspname='public' AND relkind='r'
  ORDER BY 1,2,3,4`;
+ // pg_dump reparses the deparsed expression and flattens the initial nested AND.
+ // Normalize only the five observed, precisely identified associative range groups.
+ const ranges={ModelEvaluationEvent_check:['sequence','1','3'],ModelEvaluation_check:['version','0','3'],ModelMonitoringCheck_check:['"evaluationVersion"','0','3'],ScenarioEvent_check:['sequence','1','2'],ScenarioRun_check:['version','0','2']};
+ const controls=rawControls.map(c=>{
+  const range=c.kind==='constraint'&&Object.hasOwn(ranges,c.name)?ranges[c.name]:null;
+  if(!range)return c;
+  const [column,min,max]=range,group='(('+column+' >= '+min+') AND ('+column+' <= '+max+'))';
+  const prefix='CHECK (('+group+' AND ';
+  return c.definition.startsWith(prefix)?{...c,definition:'CHECK (('+group.slice(1,-1)+' AND '+c.definition.slice(prefix.length)}:c;
+ });
  return {tables:result,controls,controlDigest:digest(controls),controlCount:controls.length};
 }
 (async()=>{
