@@ -82,3 +82,6 @@ See [independent assessment plan](docs/assurance/assessment-plan.md) and [unexec
 
 ## Database isolation engineering
 See [database service identity cutover](docs/architecture/production-database-isolation.md). The isolated stack requires independent `KEIC_API_DB_PASSWORD`  `KEIC_WORKER_DB_PASSWORD` and `KEIC_RISK_WORKER_DB_PASSWORD` in addition to the owner and parser secrets. Both default application services use non-owner identities. Dedicated schema-only deployment is separate from live activation; full per-principal API/write-path isolation and live deployment are not yet enabled.
+
+## Pooled identity and physical recovery
+See [isolation and HA engineering](docs/architecture/production-isolation-ha.md). The execute-only pooled interface is limited to reviewed resource, notification and intake-status operations; the production application remains disabled. CI runs a separate-host-process physical replication and named-point recovery rehearsal on one disposable runner.
