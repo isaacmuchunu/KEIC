@@ -58,6 +58,16 @@ test('workspace context isolates national, county, subcounty and institution ass
  assert.equal(staffing.metrics.length,3);assert.equal(staffing.rootId,kiambu.id);
  const school=await db.institution.findUniqueOrThrow({where:{code:'DEMO-SCHOOL-001'}});
  const schoolQuery={...q,rootId:school.id};
+ const directory=await service.genome(county.id,c.id,{...sq,search:school.code,page:0});assert.equal(directory.total,1);assert.equal(directory.schools[0].id,school.id);
+ const twin=await service.genome(county.id,c.id,{...sq,schoolId:school.id,history:1});assert.equal(twin.school.id,school.id);assert.deepEqual(twin.domains,['LEARNERS']);assert.equal(twin.periods.length,1);assert.ok(twin.series.some(s=>s.profile==='ENROLMENT_EQUITY'));assert.match(twin.lineageDigest,/^[a-f0-9]{64}$/);
+ assert.ok(twin.series.every(s=>s.domain==='LEARNERS'&&s.profile!=='INCLUSION'));
+ assert.equal(twin.operational.domains[0].risks,null);assert.equal(twin.operational.domains[0].interventions,null);
+ const workforceTwin=await service.genome(tsc.id,ta.id,{...sq,domain:'WORKFORCE',schoolId:school.id,history:1});assert.deepEqual(workforceTwin.domains,['WORKFORCE']);assert.ok(workforceTwin.series.every(s=>s.domain==='WORKFORCE'));
+ await assert.rejects(()=>service.genome(tsc.id,ta.id,{...sq,schoolId:school.id,history:1}),e=>e.getStatus()===404);
+ await assert.rejects(()=>service.genome(county.id,c.id,{...sq,rootId:root.id,schoolId:school.id,history:1}),e=>e.getStatus()===404);
+ await assert.rejects(()=>service.genome(county.id,c.id,{...sq,schoolId:root.id,history:1}),e=>e.getStatus()===404);
+ await assert.rejects(()=>service.genome(county.id,c.id,{...sq,schoolId:school.id,purpose:'UNAPPROVED',history:1}),e=>e.getStatus()===404);
+ await assert.rejects(()=>service.genome(national.id,c.id,{...sq,schoolId:school.id,history:1}),e=>e.getStatus()===404);
  const reg=await db.permission.upsert({where:{code:'registry:read'},create:{code:'registry:read',description:'read registry'},update:{}});
  await db.rolePermission.upsert({where:{roleId_permissionId:{roleId:c.roleId,permissionId:reg.id}},create:{roleId:c.roleId,permissionId:reg.id},update:{}});
  const identityQuery={rootId:kiambu.id,periodId:period.id,domain:'LEARNERS',purpose:'DEMO'};
