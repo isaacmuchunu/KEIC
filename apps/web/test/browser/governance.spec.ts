@@ -1,0 +1,22 @@
+import {test,expect} from '@playwright/test';
+import {fixtureReport,fixtureValues} from '../../src/lib/synthetic/workspace';
+import {fixtureDataRegister,fixtureCsv,fixtureBatch} from '../../src/lib/synthetic/governance';
+test('data intake uses exact workspace, source and period without a publication parameter',async({page})=>{
+ await page.route('**/api/v1/workspace/**/report?*',async route=>{const root=new URL(route.request().url()).searchParams.get('rootId')!;await route.fulfill({json:fixtureReport(root,fixtureValues[root])})});
+ await page.route('**/api/v1/workspace/hoi/data?*',async route=>{const q=new URL(route.request().url()).searchParams;expect(q.get('rootId')).toBe('school');expect(q.get('periodId')).toBe('p');expect(q.has('publicationVersion')).toBe(false);await route.fulfill({json:fixtureDataRegister})});
+ let created=false;
+ await page.route('**/api/v1/workspace/hoi/data',async route=>{const body=route.request().postDataJSON();expect(body.rootId).toBe('school');expect(body.periodId).toBe('p');expect(body.sourceId).toBe('demo-source');expect(body.contractId).toBe('demo-contract');expect(body.csv).toBe(fixtureCsv);expect(body.publicationVersion).toBeUndefined();created=true;await route.fulfill({json:{id:fixtureBatch.id,state:'RECEIVED'}})});
+ await page.route('**/api/v1/workspace/hoi/data/demo-batch?*',async route=>{await route.fulfill({json:fixtureBatch})});
+ await page.goto('/test/browser/fixture.html?role=hoi');
+ await page.getByRole('button',{name:'Data governance',exact:true}).click();
+ await page.getByRole('button',{name:'Receive CSV batch',exact:true}).click();
+ await page.getByLabel('Import source').selectOption('demo-source');
+ await page.getByLabel('Source contract').selectOption('demo-contract');
+ await page.getByLabel('CSV content').fill(fixtureCsv);
+ await expect(page.getByRole('button',{name:'Receive batch',exact:true})).toBeDisabled();
+ await page.getByLabel('I confirm this is synthetic aggregate data, not personal or operational records.').check();
+ await page.getByRole('button',{name:'Receive batch',exact:true}).click();
+ await expect(page.getByRole('heading',{name:'Validation issues'})).toBeVisible();
+ expect(created).toBeTruthy();
+ await expect(page.getByText('No issues recorded.',{exact:false})).toBeVisible();
+});
