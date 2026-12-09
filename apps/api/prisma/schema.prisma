@@ -1220,3 +1220,48 @@ model ScenarioEvent {
  createdAt DateTime @default(now())
  @@unique([runId,sequence])
 }
+
+enum ModelEvaluationState {
+ DRAFT
+ SUBMITTED
+ APPROVED
+ REJECTED
+ SUSPENDED
+}
+model ModelEvaluation {
+ id String @id @default(uuid())
+ organisationId String
+ rootId String
+ periodId String
+ domain Domain
+ purpose String
+ title String
+ authorId String
+ requestId String
+ metric String
+ dimensions String
+ measure String
+ historyYears Int
+ policyVersion String
+ publicationVersion Int
+ evidence Json
+ evidenceDigest String
+ state ModelEvaluationState @default(DRAFT)
+ version Int @default(0)
+ createdAt DateTime @default(now())
+ events ModelEvaluationEvent[]
+ @@unique([authorId,requestId])
+ @@index([organisationId,rootId,periodId,domain,purpose])
+}
+model ModelEvaluationEvent {
+ id String @id @default(uuid())
+ evaluationId String
+ evaluation ModelEvaluation @relation(fields:[evaluationId],references:[id],onDelete:Restrict)
+ sequence Int
+ actorId String
+ assignmentId String
+ action String
+ rationale String
+ createdAt DateTime @default(now())
+ @@unique([evaluationId,sequence])
+}
