@@ -40,7 +40,7 @@ test('E13 inspection, restricted evidence, independent issuance, complete correc
  await assert.rejects(()=>act(verifier,q,5,'verify'),e=>e.getStatus()===400);
  await act(verifier,q,5,'return_for_work');
  assert.equal((await ws.qaDetail(hoi.actor,hoi.id,v.id,sq)).attempt,2);
- await act(hoi,sq,6,'submit_plan',{plan});await act(reviewer,q,7,'accept_plan');await act(hoi,sq,8,'record_completion',{completion:completion.map(i=>({...i,evidenceRef:'DEMO-EVIDENCE:second-attempt',evidenceHash:'d'.repeat(64)}))});
+ await act(hoi,sq,6,'submit_plan',{plan});await act(reviewer,q,7,'accept_plan');await assert.rejects(()=>act(hoi,sq,8,'record_completion',{completion}),e=>e.getStatus()===400);await act(hoi,sq,8,'record_completion',{completion:completion.map(i=>({...i,evidenceRef:'DEMO-EVIDENCE:second-attempt',evidenceHash:'d'.repeat(64)}))});
  await act(verifier,q,9,'verify',{evidenceReviewed:true});await act(verifier,q,10,'close');
  const closed=await ws.qaDetail(verifier.actor,verifier.id,v.id,q);assert.equal(closed.state,'CLOSED');assert.equal(closed.version,11);assert.equal(closed.events.length,11);assert.deepEqual(closed.actions,[]);
  await assert.rejects(()=>db.qaFinding.update({where:{id:ids[0]},data:{title:'Tampered'}}));

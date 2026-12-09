@@ -96,7 +96,7 @@ export class WorkspaceService{
   const contexts=assignments.flatMap(a=>{
    const root=rootOf(a)!;
    const read=a.institution?'indicator:read':'indicator:geographic:read';
-   const grants=a.entitlements.filter(e=>e.sensitivity==='INTERNAL'&&[read,'import:read','qa:read',...(a.institution?['risk:rule:read','risk:case:read','intervention:read']:[]),...adminPermissions].some(p=>can(a,e.domain,e.purpose,p))).map(e=>({domain:e.domain,purpose:e.purpose,permissions:permissions(a)}));
+   const grants=a.entitlements.filter(e=>e.sensitivity==='INTERNAL'&&[read,'import:read',...(process.env.KEIC_SYNTHETIC_QA==='true'&&a.organisation.code==='DEMO-MOE'?['qa:read']:[]),...(a.institution?['risk:rule:read','risk:case:read','intervention:read']:[]),...adminPermissions].some(p=>can(a,e.domain,e.purpose,p))).map(e=>({domain:e.domain,purpose:e.purpose,permissions:permissions(a).filter(p=>!p.startsWith('qa:')||process.env.KEIC_SYNTHETIC_QA==='true'&&a.organisation.code==='DEMO-MOE')}));
    return grants.length?[{id:a.id,role:a.role.code,roleName:a.role.name,organisation:a.organisation.code,organisationName:a.organisation.name,root,grants,validUntil:a.validUntil}]:[];
   });
   const periods=contexts.length?await tx.academicPeriod.findMany({where:{code:{startsWith:'DEMO-'},startsAt:{lte:new Date()}},select:{id:true,code:true,year:true,term:true,startsAt:true,endsAt:true},orderBy:[{startsAt:'desc'},{id:'asc'}],take:100}):[];

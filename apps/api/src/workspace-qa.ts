@@ -41,8 +41,9 @@ const where=(s:QaScope)=>({organisationId:s.organisationId,institutionId:{in:s.s
 const scopeAudit=(s:QaScope)=>({assignmentId:s.assignmentId,domain:s.domain,purpose:s.purpose});
 const include={findings:{orderBy:{id:'asc' as const}},events:{orderBy:{sequence:'asc' as const}}} satisfies Prisma.QaVisitInclude;
 type Visit=Prisma.QaVisitGetPayload<{include:typeof include}>;
+function detailItems(detail:Prisma.JsonValue){return detail&&typeof detail==='object'&&!Array.isArray(detail)&&Array.isArray(detail.items)?detail.items:[];}
 function redactedCompletion(detail:Prisma.JsonValue){
- const items=detail&&typeof detail==='object'&&!Array.isArray(detail)&&Array.isArray(detail.items)?detail.items:[];
+ const items=detailItems(detail);
  return {items:items.flatMap(i=>i&&typeof i==='object'&&!Array.isArray(i)&&typeof i.findingId==='string'&&typeof i.description==='string'?[{findingId:i.findingId,description:i.description}]:[])};
 }
 async function find(tx:Prisma.TransactionClient,s:QaScope,id:string){
@@ -99,6 +100,8 @@ export async function qaMutate(tx:Prisma.TransactionClient,s:QaScope,id:string,q
  }
  if(q.completion){
   if(!exactFindings(ids,q.completion.map(i=>i.findingId))||q.completion.some(i=>i.description.trim().length<10))throw new BadRequestException('Completion must cover every finding');
+  const prior=v.events.filter(e=>e.action==='record_completion').flatMap(e=>detailItems(e.detail));
+  if(q.completion.some(i=>prior.some(p=>p&&typeof p==='object'&&!Array.isArray(p)&&p.findingId===i.findingId&&(p.evidenceHash===i.evidenceHash||p.evidenceRef===i.evidenceRef))))throw new BadRequestException('Rework requires new evidence references and declared hashes');
   detail={items:q.completion.map(i=>({findingId:i.findingId,description:i.description.trim(),evidenceRef:i.evidenceRef,evidenceHash:i.evidenceHash})),artifactVerification:'DECLARED_HASH_NOT_BYTE_VERIFIED'};
  }
  const state=qaTransitions[q.action][1],version=v.version+1,attempt=v.attempt+(q.action==='return_for_work'?1:0);

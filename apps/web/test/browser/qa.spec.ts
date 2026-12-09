@@ -1,0 +1,25 @@
+import {test,expect} from '@playwright/test';
+import {fixtureReport,fixtureValues} from '../../src/lib/synthetic/workspace';
+import {qaFixture,qaDetailFixture} from '../../src/lib/synthetic/qa';
+test('institution can submit a complete corrective plan, not inspect or see restricted evidence',async({page})=>{
+ await page.route('**/api/v1/workspace/**/report?*',async route=>{const root=new URL(route.request().url()).searchParams.get('rootId')!;await route.fulfill({json:fixtureReport(root,fixtureValues[root])})});
+ await page.route('**/api/v1/workspace/hoi/qa?*',async route=>{const q=new URL(route.request().url()).searchParams;expect(q.get('rootId')).toBe('school');expect(q.has('publicationVersion')).toBe(false);await route.fulfill({json:qaFixture})});
+ let submitted=false;
+ await page.route('**/api/v1/workspace/hoi/qa/qa-visit?*',async route=>route.fulfill({json:submitted?{...qaDetailFixture,state:'PLAN_SUBMITTED',version:3,actions:[]}:qaDetailFixture}));
+ await page.route('**/api/v1/workspace/hoi/qa/qa-visit/actions',async route=>{const d=route.request().postDataJSON();expect(d.rootId).toBe('school');expect(d.expectedVersion).toBe(2);expect(d.action).toBe('submit_plan');expect(d.plan).toHaveLength(1);expect(d.plan[0].findingId).toBe('qa-finding');submitted=true;await route.fulfill({json:{id:'qa-visit',state:'PLAN_SUBMITTED',version:3,synthetic:true}})});
+ await page.goto('/test/browser/fixture.html?role=hoi');
+ await page.getByRole('button',{name:'Quality assurance',exact:true}).click();
+ await expect(page.getByRole('heading',{name:'School inspection register'})).toBeVisible();
+ await expect(page.getByRole('button',{name:'Record inspection'})).toHaveCount(0);
+ await page.getByRole('button',{name:'Open Synthetic facility review'}).click();
+ await expect(page.getByText('Restricted observations and evidence withheld',{exact:false})).toBeVisible();
+ await page.getByLabel('QA workflow action').selectOption('submit_plan');
+ await page.getByLabel('Corrective action',{exact:true}).fill('Synthetic facility remediation plan');
+ const future=new Date(Date.now()+86400000*2+3*3600000).toISOString().slice(0,16);
+ await page.getByLabel('Due date and time (EAT)').fill(future);
+ await page.getByLabel('Decision rationale').fill('Synthetic corrective plan for review');
+ await expect(page.getByRole('button',{name:'Submit corrective plan'})).toBeDisabled();
+ await page.getByLabel('I confirm this action for the current record version.').check();
+ await page.getByRole('button',{name:'Submit corrective plan'}).click();
+ await expect(page.getByText(/Version 3/)).toBeVisible();expect(submitted).toBeTruthy();
+});

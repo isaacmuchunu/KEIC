@@ -14,7 +14,9 @@ CREATE FUNCTION keic_qa_visit_guard() RETURNS trigger LANGUAGE plpgsql AS $$
 BEGIN
  IF TG_OP='DELETE' THEN RAISE EXCEPTION 'QA visit cannot be deleted'; END IF;
  IF (to_jsonb(NEW)-'state'-'version'-'attempt')<>(to_jsonb(OLD)-'state'-'version'-'attempt') OR NEW.version<>OLD.version+1 OR NEW.attempt NOT IN (OLD.attempt,OLD.attempt+1) THEN RAISE EXCEPTION 'Invalid QA visit revision'; END IF;
+ IF NOT ((OLD.state='DRAFT' AND NEW.state='SUBMITTED') OR (OLD.state='SUBMITTED' AND NEW.state='ISSUED') OR (OLD.state='ISSUED' AND NEW.state='PLAN_SUBMITTED') OR (OLD.state='PLAN_SUBMITTED' AND NEW.state='IMPLEMENTING') OR (OLD.state='IMPLEMENTING' AND NEW.state='AWAITING_VERIFICATION') OR (OLD.state='AWAITING_VERIFICATION' AND NEW.state IN ('VERIFIED','ISSUED')) OR (OLD.state='VERIFIED' AND NEW.state='CLOSED')) THEN RAISE EXCEPTION 'Invalid QA state transition'; END IF;
+ IF NEW.attempt<>OLD.attempt+CASE WHEN OLD.state='AWAITING_VERIFICATION' AND NEW.state='ISSUED' THEN 1 ELSE 0 END THEN RAISE EXCEPTION 'Invalid QA attempt'; END IF;
  RETURN NEW;
-END $$;
+END $;
 CREATE TRIGGER keic_qa_visit_guard BEFORE UPDATE OR DELETE ON "QaVisit" FOR EACH ROW EXECUTE FUNCTION keic_qa_visit_guard();
 -- Owner-role disposable tests only. Production RLS and ledger insert sealing remain release gates.

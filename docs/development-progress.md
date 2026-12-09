@@ -71,3 +71,6 @@ E12 intervention proposals: b22a642 assignment-bound read and write API; backend
 
 ## E12 frontend completion candidate
 Outcome verification/rework, data-governance workflow, risk rule lifecycle/inbox, bounded administration and personal audit activity, low-bandwidth geographic register, period comparison and permission/quality-gated CSV export implemented. All functional implementation commits through c0755642 passed both CI pipelines; outcome/geometry regression c26ae8c also passed. Expanded acceptance tests and filter refactoring committed separately. See [E12 acceptance](api/e12-acceptance.md) for exact checkpoints, limits and remaining security/performance/UAT sign-off. No production certification or official data approval is implied.
+
+## E13-A quality assurance
+E12 final browser regression repaired at a35c4fe (both CI passed). Added synthetic QA visit/findings/CAP lifecycle and immutable evidence/history, assignment-bound API and React workspace, independent issuance and verification, corrective rework. First backend build failed TS2352 in JSON redaction, subsequently corrected; final CI pending. See api/e13-quality-assurance.md. P0 formal sign-off and other E13 modules remain open.
