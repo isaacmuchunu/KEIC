@@ -486,6 +486,7 @@ model ImportBatch {
   replacementCorrection CorrectionRequest?
   @@unique([sourceId, idempotencyKey])
   @@index([sourceId, artifactHash])
+  @@index([submittedBy, domain, purpose, createdAt])
 }
 model RawImportRecord {
   id String @id @default(uuid())
@@ -604,6 +605,7 @@ model PublicationEntry {
   publication DataPublication @relation(fields: [publicationId], references: [id], onDelete: Restrict)
   fact FactRevision @relation(fields: [factId, logicalKey], references: [id, logicalKey], onDelete: Restrict)
   @@id([publicationId, logicalKey])
+  @@index([factId, logicalKey])
 }
 model EnrolmentFact {
   factId String @id

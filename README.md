@@ -70,3 +70,6 @@ The E01–E23 synthetic development history has been consolidated on main. E24 a
 
 ## E14 local integration stack
 See [controlled pilot architecture](docs/architecture/e14-pilot.md) and [stakeholder intake](docs/api/e14-intake.md). Local synthetic Compose only; no live data, operational database or external deployment. For standalone file intake configure the private FastAPI service as described in apps/analytics/README.md.
+
+## Release assurance remediation
+See [independent assessment plan](docs/assurance/assessment-plan.md) and [unexecuted UAT register](docs/assurance/uat-register.csv). Synthetic role and scale evidence does not authorize production.

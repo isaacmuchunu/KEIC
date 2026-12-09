@@ -94,6 +94,19 @@ jobs:
           done
           curl --fail --silent http://127.0.0.1:8000/health >/dev/null
           (cd apps/api && node --test test/spreadsheet-integration.cjs && node --test test/school-master-integration.cjs && node --test test/pathway-integration.cjs && node --test test/inclusion-integration.cjs && node --test test/seismograph-integration.cjs)
+      - name: Restricted role and database assurance inventory
+        run: |
+          set -euo pipefail
+          node --test test/release-isolation-integration.cjs
+          node scripts/db-assurance.cjs > database-assurance.json
+          node scripts/db-scale-rehearsal.cjs | tee database-scale-rehearsal.json
+      - uses: actions/upload-artifact@v4
+        with:
+          name: synthetic-database-assurance
+          path: |
+            apps/api/database-assurance.json
+            apps/api/database-scale-rehearsal.json
+          if-no-files-found: error
       - name: Disposable logical backup and restore drill
         env:
           PG_CONTAINER: ${{ job.services.postgres.id }}
