@@ -8,7 +8,7 @@ const digest=v=>createHash('sha256').update(JSON.stringify(v)).digest('hex');
 const safe=(value,name)=>{const u=new URL(value??'');if(!['localhost','127.0.0.1','[::1]'].includes(u.hostname)||u.pathname!=='/'+name)throw Error('Explicit local CI database required');return u};
 async function snapshot(db){
  stage='table-catalogue';
- const tables=await db.$queryRaw`SELECT tablename FROM pg_tables WHERE schemaname='public' ORDER BY tablename`;
+ const tables=await db.$queryRaw`SELECT tablename::text AS tablename FROM pg_tables WHERE schemaname='public' ORDER BY tablename`;
  const result={};
  for(const {tablename} of tables){
   if(!/^[A-Za-z_][A-Za-z0-9_]*$/.test(tablename))throw Error('Unexpected table');
@@ -19,10 +19,10 @@ async function snapshot(db){
   result[tablename]={count:count.n,digest:digest(rows.map(r=>r.row))};
  }
  stage='schema-controls';
- const controls=await db.$queryRaw`SELECT 'constraint' AS kind, c.conname AS name, c.conrelid::regclass::text AS target, pg_get_constraintdef(c.oid) AS definition FROM pg_constraint c JOIN pg_namespace n ON n.oid=c.connamespace WHERE n.nspname='public'
- UNION ALL SELECT 'trigger', t.tgname, t.tgrelid::regclass::text, pg_get_triggerdef(t.oid) FROM pg_trigger t JOIN pg_class r ON r.oid=t.tgrelid JOIN pg_namespace n ON n.oid=r.relnamespace WHERE n.nspname='public' AND NOT t.tgisinternal
- UNION ALL SELECT 'policy', policyname, tablename, concat_ws('|',cmd,permissive,roles::text,qual,with_check) FROM pg_policies WHERE schemaname='public'
- UNION ALL SELECT 'rls',relname,relname,concat_ws('|',relrowsecurity,relforcerowsecurity) FROM pg_class r JOIN pg_namespace n ON n.oid=r.relnamespace WHERE n.nspname='public' AND relkind='r'
+ const controls=await db.$queryRaw`SELECT 'constraint' AS kind, c.conname::text AS name, c.conrelid::regclass::text AS target, pg_get_constraintdef(c.oid) AS definition FROM pg_constraint c JOIN pg_namespace n ON n.oid=c.connamespace WHERE n.nspname='public'
+ UNION ALL SELECT 'trigger', t.tgname::text, t.tgrelid::regclass::text, pg_get_triggerdef(t.oid) FROM pg_trigger t JOIN pg_class r ON r.oid=t.tgrelid JOIN pg_namespace n ON n.oid=r.relnamespace WHERE n.nspname='public' AND NOT t.tgisinternal
+ UNION ALL SELECT 'policy', policyname::text, tablename::text, concat_ws('|',cmd,permissive,roles::text,qual,with_check) FROM pg_policies WHERE schemaname='public'
+ UNION ALL SELECT 'rls',relname::text,relname::text,concat_ws('|',relrowsecurity,relforcerowsecurity) FROM pg_class r JOIN pg_namespace n ON n.oid=r.relnamespace WHERE n.nspname='public' AND relkind='r'
  ORDER BY 1,2,3,4`;
  return {tables:result,controlDigest:digest(controls),controlCount:controls.length};
 }
@@ -51,4 +51,4 @@ async function snapshot(db){
   });
   console.log(JSON.stringify({synthetic:true,verified:true,tableCount:Object.keys(sa.tables).length,rowCount:Object.values(sa.tables).reduce((n,t)=>n+t.count,0),schemaControlCount:sa.controlCount,manifestSha256:digest(sa),scope:'LOGICAL_RESTORE_SINGLE_INSTANCE_ONLY'}));
  }finally{await source.$disconnect();await restore.$disconnect();}
-})().catch(()=>{console.error(JSON.stringify({error:'Synthetic restore verification failed',stage,code:typeof e.code==='string'?e.code:'UNKNOWN',sqlstate:typeof e.meta?.code==='string'?e.meta.code:undefined}));process.exitCode=1;});
+})().catch(e=>{console.error(JSON.stringify({error:'Synthetic restore verification failed',stage,code:typeof e.code==='string'?e.code:'UNKNOWN',sqlstate:typeof e.meta?.code==='string'?e.meta.code:undefined}));process.exitCode=1;});
