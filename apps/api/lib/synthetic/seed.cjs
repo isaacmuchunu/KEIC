@@ -39,5 +39,6 @@ const counties=['Mombasa','Kwale','Kilifi','Tana River','Lamu','Taita Taveta','G
  await require('./source-catalogue.cjs')(tx,from);
  await require('./pathway-catalogue.cjs')(tx,curriculum,from);
  await require('./inclusion-catalogue.cjs')(tx,from);
+ await require('./competency-graph.cjs')(tx,curriculum,from);
  });console.log('Synthetic registry and non-login authorization fixture seeded.');
 })().catch(()=>{console.error('Synthetic seed failed');process.exitCode=1;}).finally(()=>db.$disconnect());

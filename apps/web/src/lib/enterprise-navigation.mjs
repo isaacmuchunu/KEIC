@@ -1,10 +1,13 @@
 // Presentation metadata only; the server and allowedSections remain the authority.
 export const groups=[
  {name:'Decision support',items:['priority','interventions','qa','inbox']},
- {name:'Data and intelligence',items:['genome','inclusion','pathways','advanced','freshness','data','reports','forecast','scenarios','models']},
+ {name:'Data and intelligence',items:['policy','seismograph','research','genome','inclusion','pathways','advanced','freshness','data','reports','forecast','scenarios','models']},
  {name:'Administration',items:['rules','administration','activity']}
 ];
 export const moduleDescriptions={
+ policy:'Compare multi-year investment portfolios, budget envelopes, teacher redistribution and capacity sensitivity.',
+ seismograph:'Identify exact-cohort competency gaps, mapped prerequisites and persistent learning deficits.',
+ research:'Ask supported research questions, compare evidence and retrieve cited analytical findings.',
  genome:'Open a governed longitudinal school digital twin, evidence coverage and current intervention outcomes.',
  inclusion:'Analyse mainstream and stage-based SNE support, accessibility, assistive technology and specialist resource gaps.',
  pathways:'Explore senior school subject combinations, first-choice demand, seats and readiness.',
