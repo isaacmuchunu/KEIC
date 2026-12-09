@@ -28,12 +28,12 @@ export function toFact(f:Fact):AnalyticalFact{
 @Injectable()
 export class IntelligenceService{
  constructor(private db:PrismaService,private access:AccessService){}
- async evaluate(actor:string,q:MetricQuery){
+ async evaluate(actor:string,q:MetricQuery,existingTx?:Prisma.TransactionClient){
   if(process.env.NODE_ENV==='production'||process.env.KEIC_DISPOSABLE_DB!=='YES'||process.env.KEIC_SYNTHETIC_IMPORTS!=='true'||process.env.KEIC_SYNTHETIC_PUBLICATION!=='true')throw new ForbiddenException('Synthetic analytics restricted to disposable environment');
   const m=metric(q.metric);if(!m||m.domain!==q.domain)throw new NotFoundException();
   let filters:Filters={};
   try{if(q.dimensions){const parsed:unknown=JSON.parse(q.dimensions);if(!parsed||typeof parsed!=='object'||Array.isArray(parsed))throw Error();filters=parsed as Filters;}validateFilters(m,filters);}catch{throw new BadRequestException('Invalid or missing required metric dimensions');}
-  return this.db.$transaction(async tx=>{
+  const work=async(tx:Prisma.TransactionClient)=>{
    await tx.$queryRaw`SELECT set_config('keic.actor_id',${actor},true)`;
    // Historical geographic rights are not yet approved; require a direct active institution assignment.
    const now=new Date();
@@ -53,7 +53,8 @@ export class IntelligenceService{
    let result;try{result=calculate(m,facts,[q.institutionId],filters,{minimumCoverage:0,minimumCohort:null});}catch{throw new ServiceUnavailableException('Analytical integrity check failed');}
    await tx.auditEvent.create({data:{actor,action:'indicator.evaluated',target:q.institutionId,detail:{metric:m.code,metricVersion:m.version,publicationVersion:q.publicationVersion,periodId:q.periodId,purpose:q.purpose,status:result.status}}});
    return {...result,publicationVersion:publication.version,publicationId:publication.id,periodId:q.periodId,institutionId:q.institutionId,dimensions:filters,definitionStatus:'DRAFT_SYNTHETIC',evaluationMode:'EXACT_PUBLICATION_ON_DEMAND',synthetic:true,computedAt:new Date().toISOString()};
-  },{isolationLevel:'RepeatableRead',timeout:30000});
+  };
+  return existingTx?work(existingTx):this.db.$transaction(work,{isolationLevel:'RepeatableRead',timeout:30000});
  }
 }
 @ApiTags('intelligence') @ApiBearerAuth() @UseGuards(AuthGuard)
