@@ -1,4 +1,4 @@
-import {Controller,Get,Query,Req,UseGuards,Injectable,NotFoundException,ServiceUnavailableException,BadRequestException} from '@nestjs/common';
+import {Controller,Get,Query,Req,UseGuards,Injectable,NotFoundException,ServiceUnavailableException,BadRequestException,ForbiddenException} from '@nestjs/common';
 import {ApiTags,ApiBearerAuth} from '@nestjs/swagger';
 import {Prisma,Domain,Tier} from '@prisma/client';
 import {IsUUID,IsEnum,IsString,Length,IsIn} from 'class-validator';
@@ -16,7 +16,9 @@ const tierOrder:Record<Tier,number>={NATIONAL:0,REGION:1,COUNTY:2,SUBCOUNTY:3,IN
 @Injectable()
 export class InterventionGeographyService{
  constructor(private risk:RiskService){}
- async read(actor:string,q:Scope){return this.risk.run(actor,async tx=>{
+ async read(actor:string,q:Scope,existingTx?:Prisma.TransactionClient){
+  if(process.env.KEIC_SYNTHETIC_RISK!=='true')throw new ForbiddenException('Synthetic risk only');
+  const work=async(tx:Prisma.TransactionClient)=>{
   const now=new Date(),root=await tx.jurisdiction.findUnique({where:{id:q.rootId}}),p=await tx.academicPeriod.findUnique({where:{id:q.periodId}});
   if(!root?.code.startsWith('DEMO-')||!p?.code.startsWith('DEMO-')||p.startsAt>now)throw new NotFoundException();
   if(!Object.hasOwn(tierOrder,q.groupBy)||tierOrder[q.groupBy]<=tierOrder[root.tier])throw new BadRequestException('Invalid geographic group');
@@ -56,7 +58,9 @@ export class InterventionGeographyService{
   const items=groups.map(g=>({...g,statistics:summarise(new Set(parts?parts.groups.get(g.id)??[]:[g.id]))}));
   await tx.auditEvent.create({data:{actor,action:'intervention.geographic.read',target:root.id,detail:{periodId:p.id,domain:q.domain,purpose:q.purpose,groupBy:q.groupBy}}});
   return {root,periodId:p.id,groupBy:q.groupBy,domain:q.domain,asOf:now.toISOString(),total:summarise(new Set(schoolIds)),items,unmappedInstitutionCount:parts?.unmapped.length??0,currency:'KES',costInterpretation:'ESTIMATES_NOT_EXPENDITURE',scope:'LIVE_WORKFLOW_STATE_LINKED_TO_CASE_PERIOD',synthetic:true};
- });}
+ };
+ return existingTx?work(existingTx):this.risk.run(actor,work);
+ }
 }
 @ApiTags('intervention-geography') @ApiBearerAuth() @UseGuards(AuthGuard)
 @Controller('interventions')

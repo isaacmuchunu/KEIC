@@ -17,6 +17,7 @@ class Mutation extends RiskScope{
  @IsOptional() @IsUUID() evidenceId?:string;
 }
 class Queue extends RiskScope{
+ @IsOptional() @IsUUID() periodId?:string;
  @IsOptional() @IsEnum(RiskCaseState) state?:RiskCaseState;
  @Type(()=>Number) @IsInt() @Min(1) @Max(100) limit:number=50;
 }
@@ -53,12 +54,12 @@ export class RiskCaseService{
   if(!n.readAt){await tx.notificationRecord.updateMany({where:{id,recipientId:actor,readAt:null},data:{readAt:new Date()}});await tx.auditEvent.create({data:{actor,action:'risk.notification.acknowledged',target:id,detail:{caseId:payload.caseId}}});}
   return {id,read:true,synthetic:true};
  });}
- async list(actor:string,q:Queue){return this.risk.run(actor,async tx=>{
+ async list(actor:string,q:Queue,existingTx?:Prisma.TransactionClient){const work=async(tx:Prisma.TransactionClient)=>{
   await this.risk.authorise(tx,actor,q,'risk:case:read');
-  const cases=await tx.riskCase.findMany({where:{institutionId:q.institutionId,periodId:{not:null},rule:{domain:q.domain,purpose:q.purpose,scopeKey:'INSTITUTION:'+q.institutionId,code:{startsWith:'DEMO-RISK-'}},state:q.state},orderBy:[{severity:'desc'},{openedAt:'asc'},{id:'asc'}],take:q.limit});
+  const cases=await tx.riskCase.findMany({where:{institutionId:q.institutionId,periodId:q.periodId??{not:null},rule:{domain:q.domain,purpose:q.purpose,scopeKey:'INSTITUTION:'+q.institutionId,code:{startsWith:'DEMO-RISK-'}},state:q.state},orderBy:[{severity:'desc'},{openedAt:'asc'},{id:'asc'}],take:q.limit});
   const items=[];for(const c of cases){await this.find(tx,c.id,q);items.push(c);}
   await tx.auditEvent.create({data:{actor,action:'risk.cases.read',target:q.institutionId,detail:{domain:q.domain,purpose:q.purpose,count:items.length}}});return {items,synthetic:true,limit:q.limit};
- });}
+ };return existingTx?work(existingTx):this.risk.run(actor,work);}
  async detail(actor:string,id:string,q:RiskScope){return this.risk.run(actor,async tx=>{
   await this.risk.authorise(tx,actor,q,'risk:case:read');const c=await this.find(tx,id,q);
   const evidence=await tx.riskEvaluation.findMany({where:{caseId:id},include:{indicator:{select:{publicationId:true,periodId:true,definitionId:true,suppressed:true}},ruleVersion:{select:{version:true,operator:true,threshold:true}}},orderBy:{evaluatedAt:'desc'},take:100});

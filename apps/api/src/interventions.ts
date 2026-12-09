@@ -129,9 +129,9 @@ export class InterventionService{
   const next=q.decision==='REJECT'?'REJECTED':q.decision==='REQUEST_REVISION'?'REVISION_REQUIRED':stage==='TECHNICAL'&&p.estimatedCost.gt(0)?'UNDER_REVIEW':'APPROVED';
   return this.transition(tx,id,i.version,i.state,next,'DECISION_'+stage,actor,q.rationale);
  });}
- async dashboard(actor:string,q:RiskScope){return this.risk.run(actor,async tx=>{
+ async dashboard(actor:string,q:RiskScope,existingTx?:Prisma.TransactionClient,periodId?:string){const work=async(tx:Prisma.TransactionClient)=>{
   await this.risk.authorise(tx,actor,q,'intervention:read');
-  const rows=await tx.intervention.findMany({where:{riskCase:{institutionId:q.institutionId,rule:{domain:q.domain,purpose:q.purpose,scopeKey:'INSTITUTION:'+q.institutionId,code:{startsWith:'DEMO-RISK-'}}}},include:{proposals:{orderBy:{revision:'desc'},take:1},tasks:true,outcomes:{orderBy:{verifiedAt:'desc'},take:1}},take:501});
+  const rows=await tx.intervention.findMany({where:{riskCase:{institutionId:q.institutionId,periodId,rule:{domain:q.domain,purpose:q.purpose,scopeKey:'INSTITUTION:'+q.institutionId,code:{startsWith:'DEMO-RISK-'}}}},include:{proposals:{orderBy:{revision:'desc'},take:1},tasks:true,outcomes:{orderBy:{verifiedAt:'desc'},take:1}},take:501});
   if(rows.length>500)throw new ConflictException('Dashboard pilot limit');
   const states:Record<string,number>={},now=new Date();let proposed=new Prisma.Decimal(0),approved=new Prisma.Decimal(0),overdue=0,accepted=0,missingCost=0;
   const authorised=['APPROVED','ASSIGNED','IN_PROGRESS','AWAITING_VERIFICATION','VERIFIED','CLOSED'];
@@ -143,7 +143,7 @@ export class InterventionService{
   }
   await tx.auditEvent.create({data:{actor,action:'intervention.dashboard.read',target:q.institutionId,detail:{domain:q.domain,purpose:q.purpose,count:rows.length}}});
   return {asOf:now.toISOString(),states,total:rows.length,overdueTasks:overdue,acceptedCurrentOutcomes:accepted,estimatedProposedCost:proposed.toFixed(2),estimatedApprovedCost:approved.toFixed(2),missingCost,currency:'KES',costInterpretation:'ESTIMATES_NOT_COMMITMENTS_OR_EXPENDITURE',synthetic:true};
- });}
+ };return existingTx?work(existingTx):this.risk.run(actor,work);}
  async list(actor:string,q:Queue){return this.risk.run(actor,async tx=>{
   await this.risk.authorise(tx,actor,q,'intervention:read');
   const rows=await tx.intervention.findMany({where:{state:q.state,riskCase:{institutionId:q.institutionId,rule:{domain:q.domain,purpose:q.purpose,scopeKey:'INSTITUTION:'+q.institutionId,code:{startsWith:'DEMO-RISK-'}}}},orderBy:[{updatedAt:'desc'},{id:'asc'}],take:q.limit});

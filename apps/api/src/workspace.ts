@@ -9,13 +9,20 @@ import {GeographicIntelligenceService} from './geographic-intelligence';
 import {IntelligenceService} from './intelligence';
 import {metrics,metric} from './domain/analytics';
 import {topology} from './domain/geographic';
-class ReportQuery{
+import {freshness} from './domain/cross-domain';
+import {RiskPriorityService} from './risk-priority';
+import {RiskCaseService} from './risk-cases';
+import {InterventionGeographyService} from './intervention-geography';
+import {InterventionService} from './interventions';
+class SectionQuery{
  @IsUUID() rootId:string;
  @IsUUID() periodId:string;
  @IsEnum(Domain) domain:Domain;
  @IsString() @Length(1,80) purpose:string;
- @IsString() @Length(1,80) metric:string;
  @Type(()=>Number) @IsInt() @Min(1) @Max(2147483647) publicationVersion:number;
+}
+class ReportQuery extends SectionQuery{
+ @IsString() @Length(1,80) metric:string;
  @IsOptional() @IsString() @Length(2,2000) dimensions?:string;
 }
 const include={organisation:true,role:{include:{permissions:{include:{permission:true}}}},jurisdiction:{select:{id:true,code:true,name:true,tier:true}},institution:{select:{id:true,code:true,name:true}},entitlements:true,receivedDelegations:true} satisfies Prisma.RoleAssignmentInclude;
@@ -26,7 +33,7 @@ const can=(a:Assignment,domain:Domain,purpose:string,permission:string)=>permiss
 const groupFor=(tier:Tier):Tier=>({NATIONAL:'COUNTY',REGION:'COUNTY',COUNTY:'SUBCOUNTY',SUBCOUNTY:'INSTITUTION',INSTITUTION:'INSTITUTION'} as const)[tier];
 @Injectable()
 export class WorkspaceService{
- constructor(private db:PrismaService,private geo:GeographicIntelligenceService,private intelligence:IntelligenceService){}
+ constructor(private db:PrismaService,private geo:GeographicIntelligenceService,private intelligence:IntelligenceService,private priority:RiskPriorityService,private cases:RiskCaseService,private interventionGeo:InterventionGeographyService,private interventions:InterventionService){}
  private async run<T>(actor:string,fn:(tx:Prisma.TransactionClient)=>Promise<T>){
   if(process.env.NODE_ENV==='production'||process.env.KEIC_DISPOSABLE_DB!=='YES'||process.env.KEIC_SYNTHETIC_IMPORTS!=='true'||process.env.KEIC_SYNTHETIC_PUBLICATION!=='true')throw new ForbiddenException('Synthetic workspace only');
   return this.db.$transaction(async tx=>{await tx.$queryRaw`SELECT set_config('keic.actor_id',${actor},true)`;return fn(tx);},{isolationLevel:'RepeatableRead',timeout:30000});
@@ -51,6 +58,58 @@ export class WorkspaceService{
   await tx.auditEvent.create({data:{actor,action:'workspace.contexts.read',target:actor,detail:{count:contexts.length}}});
   return {actorId:actor,contexts,periods,publications,metrics:metrics.filter(m=>allowed.has(m.domain)),synthetic:true};
  });}
+ private async sectionScope(tx:Prisma.TransactionClient,a:Assignment,q:SectionQuery){
+  const period=await tx.academicPeriod.findUnique({where:{id:q.periodId}}),now=new Date();
+  if(!period?.code.startsWith('DEMO-')||period.startsAt>now)throw new NotFoundException();
+  if(a.institution){if(q.rootId!==a.institution.id)throw new NotFoundException();return {root:rootOf(a)!,schools:[a.institution.id]};}
+  const root=await tx.jurisdiction.findUnique({where:{id:q.rootId}});
+  if(!root?.code.startsWith('DEMO-')||root.tier==='INSTITUTION')throw new NotFoundException();
+  const links=await tx.jurisdictionRelationship.findMany({where:{authorityScheme:a.authorityScheme,OR:[{validFrom:{lte:now},OR:[{validUntil:null},{validUntil:{gt:now}}]},{validFrom:{lt:period.endsAt},OR:[{validUntil:null},{validUntil:{gt:period.startsAt}}]}]},take:20001});
+  if(links.length>20000)throw new ServiceUnavailableException('Topology limit');
+  const current=topology(links.filter(l=>l.validFrom<=now&&(!l.validUntil||l.validUntil>now)));
+  const stable=links.filter(l=>l.validFrom<=period.startsAt&&(!l.validUntil||l.validUntil>=period.endsAt));
+  const historical=topology(stable);
+  const same=(id:string)=>{let p:string|undefined=id;while(p){if(current.parents.get(p)!==historical.parents.get(p))return false;p=current.parents.get(p);}return true;};
+  if(!same(a.jurisdictionId!)||!same(root.id)||!current.descendants(a.jurisdictionId!).has(root.id)||!historical.descendants(a.jurisdictionId!).has(root.id))throw new NotFoundException();
+  const ids=current.descendants(root.id);
+  if(historical.descendants(root.id).size!==ids.size||[...ids].some(id=>!same(id))||links.some(l=>l.validFrom<period.endsAt&&(!l.validUntil||l.validUntil>period.startsAt)&&(ids.has(l.parentId)||ids.has(l.childId))&&!stable.some(s=>s.id===l.id)))throw new ServiceUnavailableException('Changing geography');
+  const members=await tx.institutionJurisdictionMembership.findMany({where:{authorityScheme:a.authorityScheme,jurisdictionId:{in:[...ids]},OR:[{validFrom:{lte:now},OR:[{validUntil:null},{validUntil:{gt:now}}]},{validFrom:{lt:period.endsAt},OR:[{validUntil:null},{validUntil:{gt:period.startsAt}}]}]},take:20001});
+  if(members.length>20000)throw new ServiceUnavailableException('Membership limit');
+  const cm=members.filter(m=>m.validFrom<=now&&(!m.validUntil||m.validUntil>now)),hm=members.filter(m=>m.validFrom<period.endsAt&&(!m.validUntil||m.validUntil>period.startsAt));
+  if(cm.length!==hm.length||hm.some(m=>m.validFrom>period.startsAt||m.validUntil&&m.validUntil<period.endsAt||!cm.some(c=>c.id===m.id)))throw new ServiceUnavailableException('Changing membership');
+  const schools=[...new Set(cm.map(m=>m.institutionId))];
+  if(schools.length!==cm.length||schools.length>5000||await tx.institution.count({where:{id:{in:schools},code:{startsWith:'DEMO-'}}})!==schools.length)throw new ServiceUnavailableException('Institution scope limit');
+  return {root,schools};
+ }
+ async section(actor:string,assignmentId:string,section:string,q:SectionQuery){return this.run(actor,async tx=>{
+  const a=(await this.assignments(tx,actor,assignmentId))[0];
+  if(!a||!can(a,q.domain,q.purpose,a.institution?'indicator:read':'indicator:geographic:read'))throw new NotFoundException();
+  const permission=section==='priority'?(a.institution?'risk:case:read':'risk:case:geographic:read'):section==='interventions'?(a.institution?'intervention:read':'intervention:geographic:read'):section==='freshness'?'source:read':null;
+  if(!permission||!can(a,q.domain,q.purpose,permission))throw new NotFoundException();
+  if(section!=='freshness'&&process.env.KEIC_SYNTHETIC_RISK!=='true')throw new ForbiddenException('Synthetic risk only');
+  const {root,schools}=await this.sectionScope(tx,a,q),scope={domain:q.domain,purpose:q.purpose};
+  let result;
+  if(section==='priority'){
+   if(a.institution){const r=await this.cases.list(actor,{...scope,institutionId:root.id,periodId:q.periodId,limit:100},tx);const active=r.items.filter(c=>!['CLOSED','RESOLVED','DISMISSED'].includes(c.state));result={items:active.map(c=>({id:c.id,institution:{id:root.id,name:root.name},rule:c.rule.name,severity:c.severity,state:c.state,assigned:!!c.ownerId,overdue:!!c.reviewDueAt&&c.reviewDueAt<=new Date(),reviewDueAt:c.reviewDueAt})),activeCount:active.length,overdueCount:active.filter(c=>c.reviewDueAt&&c.reviewDueAt<=new Date()).length,truncated:r.items.length===100};}
+   else result=await this.priority.read(actor,{...scope,rootId:root.id,periodId:q.periodId,limit:100},tx);
+  }else if(section==='interventions'){
+   if(a.institution)result={total:await this.interventions.dashboard(actor,{...scope,institutionId:root.id},tx,q.periodId),items:[]};
+   else result=await this.interventionGeo.read(actor,{...scope,rootId:root.id,periodId:q.periodId,groupBy:groupFor(root.tier)},tx);
+  }else{
+   const pub=await tx.dataPublication.findUnique({where:{version:q.publicationVersion}});
+   if(!pub?.synthetic)throw new NotFoundException();
+   const entries=await tx.publicationEntry.findMany({where:{publicationId:pub.id,fact:{institutionId:{in:schools},periodId:q.periodId,domain:q.domain,state:'PUBLISHED',snapshot:{state:'PUBLISHED',batch:{state:'PUBLISHED',synthetic:true,purpose:q.purpose,source:{enabled:true,sensitivity:'INTERNAL',allowedPurposes:{has:q.purpose},domains:{has:q.domain}}}}}},select:{fact:{select:{institutionId:true,snapshot:{select:{observedAt:true,batch:{select:{source:{select:{id:true,code:true,refreshHours:true}}}}}}}}},take:10001});
+   if(entries.length>10000||entries.some(e=>!e.fact.snapshot.batch.source.code.startsWith('DEMO-')))throw new ServiceUnavailableException('Source limit');
+   const sources=new Map<string,{sourceCode:string;refreshHours:number|null;oldest:Date;latest:Date;schools:Set<string>;invalid:boolean}>(),now=new Date();
+   for(const e of entries){const s=e.fact.snapshot.batch.source,at=e.fact.snapshot.observedAt;
+    let v=sources.get(s.id);if(!v){v={sourceCode:s.code,refreshHours:s.refreshHours,oldest:at,latest:at,schools:new Set(),invalid:false};sources.set(s.id,v);}
+    v.schools.add(e.fact.institutionId);if(at<v.oldest)v.oldest=at;if(at>v.latest)v.latest=at;if(at>now)v.invalid=true;
+   }
+   result={asOf:now.toISOString(),sources:[...sources.values()].map(s=>({sourceCode:s.sourceCode,refreshHours:s.refreshHours,oldestObservedAt:s.oldest.toISOString(),latestObservedAt:s.latest.toISOString(),reportingInstitutions:s.schools.size,...(s.invalid?{status:'INVALID_OBSERVATION',ageHours:null}:freshness(s.oldest,now,s.refreshHours))})),interpretation:'OBSERVED_SOURCE_FRESHNESS_NOT_EXPECTED_SOURCE_COMPLETENESS'};
+  }
+  await tx.auditEvent.create({data:{actor,action:'workspace.section.read',target:root.id,detail:{assignmentId,section,domain:q.domain,purpose:q.purpose}}});
+  return {section,root:{id:root.id,code:root.code,name:root.name,tier:root.tier},result,synthetic:true};
+ });}
  async report(actor:string,assignmentId:string,q:ReportQuery){return this.run(actor,async tx=>{
   const a=(await this.assignments(tx,actor,assignmentId))[0];
   if(!a||!can(a,q.domain,q.purpose,a.institution?'indicator:read':'indicator:geographic:read')||metric(q.metric)?.domain!==q.domain)throw new NotFoundException();
@@ -65,7 +124,8 @@ export class WorkspaceService{
   if(links.length>20000)throw new ServiceUnavailableException('Topology limit');
   const current=topology(links.filter(l=>l.validFrom<=now&&(!l.validUntil||l.validUntil>now)));
   const historical=topology(links.filter(l=>l.validFrom<=period.startsAt&&(!l.validUntil||l.validUntil>=period.endsAt)));
-  if(!current.descendants(a.jurisdictionId!).has(q.rootId)||!historical.descendants(a.jurisdictionId!).has(q.rootId))throw new NotFoundException();
+  const same=(id:string)=>{let p:string|undefined=id;while(p){if(current.parents.get(p)!==historical.parents.get(p))return false;p=current.parents.get(p);}return true;};
+  if(!same(a.jurisdictionId!)||!same(q.rootId)||!current.descendants(a.jurisdictionId!).has(q.rootId)||!historical.descendants(a.jurisdictionId!).has(q.rootId))throw new NotFoundException();
   const root=await tx.jurisdiction.findUnique({where:{id:q.rootId}});
   if(!root?.code.startsWith('DEMO-')||root.tier==='INSTITUTION')throw new NotFoundException();
   const report=await this.geo.evaluate(actor,{...q,groupBy:groupFor(root.tier)},tx);
@@ -78,5 +138,6 @@ export class WorkspaceService{
 export class WorkspaceController{
  constructor(private service:WorkspaceService){}
  @Get('contexts') @Header('Cache-Control','no-store') bootstrap(@Req() r:ActorRequest){return this.service.bootstrap(r.actor);}
+ @Get(':assignmentId/sections/:section') @Header('Cache-Control','no-store') section(@Req() r:ActorRequest,@Param('assignmentId',ParseUUIDPipe) id:string,@Param('section') section:string,@Query() q:SectionQuery){return this.service.section(r.actor,id,section,q);}
  @Get(':assignmentId/report') @Header('Cache-Control','no-store') report(@Req() r:ActorRequest,@Param('assignmentId',ParseUUIDPipe) id:string,@Query() q:ReportQuery){return this.service.report(r.actor,id,q);}
 }
