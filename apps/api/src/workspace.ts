@@ -16,6 +16,7 @@ import {metrics,metric} from './domain/analytics';
 import {topology} from './domain/geographic';
 import {riskNext,type RiskAction} from './domain/workflow';
 import {RiskService,Draft,Revision,Decision} from './risk';
+import {administrationRead} from './workspace-administration';
 import {canonical} from './domain/import-validation';
 import {freshness} from './domain/cross-domain';
 import {RiskPriorityService} from './risk-priority';
@@ -70,6 +71,7 @@ type Assignment=Prisma.RoleAssignmentGetPayload<{include:typeof include}>;
 const permissions=(a:Assignment)=>a.role.permissions.map(p=>p.permission.code);
 const rootOf=(a:Assignment)=>a.jurisdiction? a.jurisdiction : a.institution?{...a.institution,tier:'INSTITUTION' as const}:null;
 const can=(a:Assignment,domain:Domain,purpose:string,permission:string)=>permissions(a).includes(permission)&&a.entitlements.some(e=>e.domain===domain&&e.purpose===purpose&&e.sensitivity==='INTERNAL')&&(!['TSC','DEMO-TSC'].includes(a.organisation.code)||domain==='WORKFORCE');
+const adminPermissions=['registry:read','academic:read','source:read','admin:registry','admin:assign','admin:source'];
 const groupFor=(tier:Tier):Tier=>({NATIONAL:'COUNTY',REGION:'COUNTY',COUNTY:'SUBCOUNTY',SUBCOUNTY:'INSTITUTION',INSTITUTION:'INSTITUTION'} as const)[tier];
 @Injectable()
 export class WorkspaceService{
@@ -89,7 +91,7 @@ export class WorkspaceService{
   const contexts=assignments.flatMap(a=>{
    const root=rootOf(a)!;
    const read=a.institution?'indicator:read':'indicator:geographic:read';
-   const grants=a.entitlements.filter(e=>e.sensitivity==='INTERNAL'&&can(a,e.domain,e.purpose,read)).map(e=>({domain:e.domain,purpose:e.purpose,permissions:permissions(a)}));
+   const grants=a.entitlements.filter(e=>e.sensitivity==='INTERNAL'&&[read,'import:read',...(a.institution?['risk:rule:read','risk:case:read','intervention:read']:[]),...adminPermissions].some(p=>can(a,e.domain,e.purpose,p))).map(e=>({domain:e.domain,purpose:e.purpose,permissions:permissions(a)}));
    return grants.length?[{id:a.id,role:a.role.code,roleName:a.role.name,organisation:a.organisation.code,organisationName:a.organisation.name,root,grants,validUntil:a.validUntil}]:[];
   });
   const periods=contexts.length?await tx.academicPeriod.findMany({where:{code:{startsWith:'DEMO-'},startsAt:{lte:new Date()}},select:{id:true,code:true,year:true,term:true,startsAt:true,endsAt:true},orderBy:[{startsAt:'desc'},{id:'asc'}],take:100}):[];
@@ -185,6 +187,17 @@ export class WorkspaceService{
   if(!a?.institution||a.institution.id!==q.rootId||!can(a,q.domain,q.purpose,permission))throw new NotFoundException();
   await this.sectionScope(tx,a,q);return {a,scope:{institutionId:q.rootId,domain:q.domain,purpose:q.purpose}};
  }
+ async administration(actor:string,assignmentId:string,q:DataQuery){return this.run(actor,async tx=>{
+  const a=(await this.assignments(tx,actor,assignmentId))[0];
+  if(!a||rootOf(a)?.id!==q.rootId||!adminPermissions.some(p=>can(a,q.domain,q.purpose,p)))throw new NotFoundException();
+  return administrationRead(tx,{actor,assignmentId,organisationId:a.organisationId,authorityScheme:a.authorityScheme,rootId:q.rootId,institutionId:a.institutionId,domain:q.domain,purpose:q.purpose,can:p=>can(a,q.domain,q.purpose,p),permissionIds:a.role.permissions.map(p=>p.permissionId)},new AccessService(this.db));
+ });}
+ async activity(actor:string,assignmentId:string,q:DataQuery){return this.run(actor,async tx=>{
+  const a=(await this.assignments(tx,actor,assignmentId))[0];if(!a||rootOf(a)?.id!==q.rootId||!a.entitlements.some(e=>e.domain===q.domain&&e.purpose===q.purpose&&e.sensitivity==='INTERNAL')||(['TSC','DEMO-TSC'].includes(a.organisation.code)&&q.domain!=='WORKFORCE'))throw new NotFoundException();
+  // Only events explicitly bound to this selected assignment; omit payloads, actor identifiers and other users.
+  const rows=await tx.auditEvent.findMany({where:{actor,detail:{path:['assignmentId'],equals:assignmentId},action:{startsWith:'workspace.'}},select:{id:true,action:true,createdAt:true},orderBy:[{createdAt:'desc'},{id:'asc'}],take:101});
+  return {items:rows.slice(0,100),truncated:rows.length>100,synthetic:true,scope:'PERSONAL_ASSIGNMENT_ACTIVITY_ONLY'};
+ });}
  async rules(actor:string,assignmentId:string,q:DataQuery){return this.run(actor,async tx=>{
   const {a}=await this.directRiskScope(tx,actor,assignmentId,q,'risk:rule:read');
   const draft=can(a,q.domain,q.purpose,'risk:rule:draft'),approve=can(a,q.domain,q.purpose,'risk:rule:approve');
@@ -414,5 +427,7 @@ export class WorkspaceController{
  @Post(':assignmentId/rules/:ruleId/decisions') @Header('Cache-Control','no-store') ruleDecision(@Req() r:ActorRequest,@Param('assignmentId',ParseUUIDPipe) id:string,@Param('ruleId',ParseUUIDPipe) rid:string,@Body() q:RuleDecision){return this.service.ruleDecision(r.actor,id,rid,q);}
  @Get(':assignmentId/inbox') @Header('Cache-Control','no-store') inbox(@Req() r:ActorRequest,@Param('assignmentId',ParseUUIDPipe) id:string,@Query() q:DataQuery){return this.service.inbox(r.actor,id,q);}
  @Post(':assignmentId/inbox/:notificationId/read') @Header('Cache-Control','no-store') inboxRead(@Req() r:ActorRequest,@Param('assignmentId',ParseUUIDPipe) id:string,@Param('notificationId',ParseUUIDPipe) nid:string,@Body() q:DataQuery){return this.service.inboxRead(r.actor,id,nid,q);}
+ @Get(':assignmentId/administration') @Header('Cache-Control','no-store') administration(@Req() r:ActorRequest,@Param('assignmentId',ParseUUIDPipe) id:string,@Query() q:DataQuery){return this.service.administration(r.actor,id,q);}
+ @Get(':assignmentId/activity') @Header('Cache-Control','no-store') activity(@Req() r:ActorRequest,@Param('assignmentId',ParseUUIDPipe) id:string,@Query() q:DataQuery){return this.service.activity(r.actor,id,q);}
  @Get(':assignmentId/report') @Header('Cache-Control','no-store') report(@Req() r:ActorRequest,@Param('assignmentId',ParseUUIDPipe) id:string,@Query() q:ReportQuery){return this.service.report(r.actor,id,q);}
 }

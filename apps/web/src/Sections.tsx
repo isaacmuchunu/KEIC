@@ -1,3 +1,5 @@
+import {AdministrationView} from './features/administration/AdministrationView';
+import {ActivityView} from './features/administration/ActivityView';
 import {RuleWorkspace} from './features/rules/RuleWorkspace';
 import {InboxView} from './features/rules/InboxView';
 import {DataWorkspace} from './features/data/DataWorkspace';
@@ -8,20 +10,20 @@ import {ResourceState} from './components/ResourceState';
 import {useScopedResource} from './hooks/useScopedResource';
 import {workspaceRepository} from './lib/api/workspace';
 import type {Context,Grant,Query,Priority,Interventions,Freshness,SectionName} from './types';
-export type Section=SectionName|'data'|'rules'|'inbox';
-export const sectionNames:Record<Section,string>={priority:'Early warnings',interventions:'Interventions',freshness:'Data freshness',data:'Data governance',rules:'Risk rules',inbox:'Notifications'};
+export type Section=SectionName|'data'|'rules'|'inbox'|'administration'|'activity';
+export const sectionNames:Record<Section,string>={priority:'Early warnings',interventions:'Interventions',freshness:'Data freshness',data:'Data governance',rules:'Risk rules',inbox:'Notifications',administration:'Administration',activity:'My activity'};
 export function allowedSections(context:Context,grant:Grant|undefined){
  if(!grant)return [];
  const direct=context.root.tier==='INSTITUTION';
- return (['priority','interventions','freshness','data',...(direct?['rules','inbox']:[])] as Section[]).filter(s=>grant.permissions.includes(
+ return (['priority','interventions','freshness','data',...(direct?['rules','inbox']:[]),'administration','activity'] as Section[]).filter(s=>s==='activity'||(s==='administration'?['registry:read','academic:read','source:read','admin:registry','admin:assign','admin:source'].some(p=>grant.permissions.includes(p)):grant.permissions.includes(
   s==='priority'?(direct?'risk:case:read':'risk:case:geographic:read'):
-  s==='interventions'?(direct?'intervention:read':'intervention:geographic:read'):s==='data'?'import:read':s==='rules'?'risk:rule:read':s==='inbox'?'risk:case:read':'source:read'));
+  s==='interventions'?(direct?'intervention:read':'intervention:geographic:read'):s==='data'?'import:read':s==='rules'?'risk:rule:read':s==='inbox'?'risk:case:read':'source:read')));
 }
 export function SectionView({section,context,grant,q,token,onLogout}:{section:Section;context:Context;grant:Grant;q:Query;token:string;onLogout:()=>void}){
  const query={rootId:q.rootId,periodId:q.periodId,publicationVersion:q.publicationVersion,domain:q.domain,purpose:q.purpose};
  const key=JSON.stringify([context.id,section,query,token]);
  const allowed=allowedSections(context,grant).includes(section);
- const ready=allowed&&!['data','rules','inbox'].includes(section)&&!!q.periodId&&!!q.publicationVersion;
+ const ready=allowed&&!['data','rules','inbox','administration','activity'].includes(section)&&!!q.periodId&&!!q.publicationVersion;
  const resource=useScopedResource(key,ready,async signal=>{
   const r=await workspaceRepository(token).section(context.id,section as SectionName,query,signal);
   if(r.section!==section||r.root.id!==q.rootId||r.synthetic!==true)throw Error('Unexpected workspace response');
@@ -29,6 +31,7 @@ export function SectionView({section,context,grant,q,token,onLogout}:{section:Se
  },onLogout);
  if(!allowed)return <div className="panel empty">This assignment has no access to this workspace.</div>;
  const scope={rootId:q.rootId,periodId:q.periodId,domain:q.domain,purpose:q.purpose};
+ if(section==='administration'||section==='activity'){const Component=section==='administration'?AdministrationView:ActivityView;return <Component key={key} assignmentId={context.id} q={{...scope,rootId:context.root.id}} token={token} onLogout={onLogout}/>;}
  if(section==='rules')return <RuleWorkspace key={key} assignmentId={context.id} q={scope} token={token} onLogout={onLogout}/>;
  if(section==='inbox')return <InboxView key={key} assignmentId={context.id} q={scope} token={token} onLogout={onLogout}/>;
  if(section==='data')return <DataWorkspace key={JSON.stringify([context.id,q.rootId,q.periodId,q.domain,q.purpose,token])} assignmentId={context.id} q={{rootId:q.rootId,periodId:q.periodId,domain:q.domain,purpose:q.purpose}} token={token} onLogout={onLogout}/>;
