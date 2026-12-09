@@ -47,3 +47,5 @@ test('changing filters removes previous report before slower response arrives',a
  await page.goto('/test/browser/fixture.html?role=county');await expect(page.getByTestId('scope-map')).toBeVisible();
  await page.getByLabel('Publication',{exact:true}).selectOption('2');await expect(page.getByTestId('scope-map')).toHaveCount(0);await expect(page.getByRole('status')).toContainText('Loading authorised intelligence');await expect(page.getByTestId('scope-map')).toBeVisible();await expect(page.locator('.kpi').first()).toContainText('777');
 });
+
+test('reselecting current overview preserves the current report',async({page})=>{await mock(page,'county');await page.goto('/test/browser/fixture.html?role=county');await expect(page.getByTestId('scope-map')).toBeVisible();await page.getByRole('button',{name:'County overview',exact:true}).click();await expect(page.getByTestId('scope-map')).toBeVisible();await page.getByRole('button',{name:'Learners',exact:true}).click();await expect(page.getByTestId('scope-map')).toBeVisible();});
