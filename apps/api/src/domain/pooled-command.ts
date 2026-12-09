@@ -22,6 +22,6 @@ export async function executeSigned(tx:Prisma.TransactionClient,c:Envelope){
 /** The trusted authentication boundary supplies the verified token identity; never accept it from a request body.
  * Sign only reviewed operation arguments. A production signer must be independently protected.
  */
-export async function runPooledCommand(db:PrismaClient,key:Buffer,verifiedActor:string,op:PoolOperation,args:CommandArgs){
+export async function runPooledCommand(db:PrismaClient,key:Buffer,identity:VerifiedIdentity,op:PoolOperation,args:CommandArgs){
  return db.$transaction(async tx=>executeSigned(tx,signCommand(key,await challenge(tx),identity,op,args)),{isolationLevel:'ReadCommitted',timeout:10000,maxWait:5000});
 }
