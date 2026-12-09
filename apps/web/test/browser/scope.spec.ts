@@ -62,3 +62,15 @@ test('mobile map and register stay within viewport',async({page})=>{
  await expect(page.getByTestId('scope-map')).toBeVisible();await page.getByRole('button',{name:'Open navigation'}).click();await expect(page.getByRole('button',{name:'Sub-county overview',exact:true})).toBeVisible();await page.getByRole('button',{name:'Close navigation',exact:true}).click();
  expect(await page.evaluate(()=>document.documentElement.scrollWidth<=innerWidth)).toBeTruthy();
 });
+
+test('register-only mode avoids geographic geometry and preserves scope',async({page})=>{
+ const calls=await mock(page,'county');await page.goto('/test/browser/fixture.html?role=county');
+ await expect(page.getByTestId('scope-map')).toBeVisible();
+ await page.getByLabel('Display mode').selectOption('NONE');
+ await expect(page.getByText('Table-only mode',{exact:true})).toBeVisible();
+ await expect(page.getByTestId('scope-map')).toHaveCount(0);
+ await page.getByRole('button',{name:'Explore Kikuyu',exact:true}).click();
+ await expect(page.getByRole('heading',{name:'Sub-county intelligence overview'})).toBeVisible();
+ await expect(page.getByText('Table-only mode',{exact:true})).toBeVisible();
+ expect(calls.every(c=>['kiambu','kikuyu'].includes(c))).toBeTruthy();
+});
