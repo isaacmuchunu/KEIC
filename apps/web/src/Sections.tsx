@@ -1,27 +1,34 @@
-import {useEffect,useState} from 'react';
-import {AlertCircle,RefreshCw} from 'lucide-react';
-import {Panel} from './components/Panel';
 import {RiskWorkspace} from './features/risk/RiskWorkspace';
-import {Kpis} from './components/Kpis';
-import {human,date,money} from './lib/format';
-import {ApiError} from './lib/api/http';
+import {InterventionSummary} from './features/interventions/InterventionSummary';
+import {FreshnessRegister} from './features/freshness/FreshnessRegister';
+import {ResourceState} from './components/ResourceState';
+import {useScopedResource} from './hooks/useScopedResource';
 import {workspaceRepository} from './lib/api/workspace';
-import type {Context,Grant,Query,Priority,Interventions,Freshness,SectionResponse,SectionName} from './types';
+import type {Context,Grant,Query,Priority,Interventions,Freshness,SectionName} from './types';
 export type Section=SectionName;
 export const sectionNames:Record<Section,string>={priority:'Early warnings',interventions:'Interventions',freshness:'Data freshness'};
-export function allowedSections(context:Context,grant:Grant|undefined){if(!grant)return [];const direct=context.root.tier==='INSTITUTION';return (['priority','interventions','freshness'] as Section[]).filter(s=>grant.permissions.includes(s==='priority'?(direct?'risk:case:read':'risk:case:geographic:read'):s==='interventions'?(direct?'intervention:read':'intervention:geographic:read'):'source:read'))}
+export function allowedSections(context:Context,grant:Grant|undefined){
+ if(!grant)return [];
+ const direct=context.root.tier==='INSTITUTION';
+ return (['priority','interventions','freshness'] as Section[]).filter(s=>grant.permissions.includes(
+  s==='priority'?(direct?'risk:case:read':'risk:case:geographic:read'):
+  s==='interventions'?(direct?'intervention:read':'intervention:geographic:read'):'source:read'));
+}
 export function SectionView({section,context,grant,q,token,onLogout}:{section:Section;context:Context;grant:Grant;q:Query;token:string;onLogout:()=>void}){
  const query={rootId:q.rootId,periodId:q.periodId,publicationVersion:q.publicationVersion,domain:q.domain,purpose:q.purpose};
- const key=JSON.stringify([context.id,section,query]);
- const [state,setState]=useState<{key:string;response?:SectionResponse;error?:string}|null>(null),[retry,setRetry]=useState(0);
+ const key=JSON.stringify([context.id,section,query,token]);
  const allowed=allowedSections(context,grant).includes(section);
- useEffect(()=>{setState(null);if(!allowed||!q.periodId||!q.publicationVersion)return;const ac=new AbortController();workspaceRepository(token).section(context.id,section,query,ac.signal).then(r=>{if(ac.signal.aborted)return;if(r.section!==section||r.root.id!==q.rootId||r.synthetic!==true)throw Error();setState({key,response:r})}).catch(e=>{if(ac.signal.aborted)return;if(e instanceof ApiError&&e.status===401){onLogout();return;}setState({key,error:e instanceof ApiError?e.message:'Unable to load workspace.'})});return()=>ac.abort()},[key,allowed,retry,token]);
- const current=state?.key===key?state:null,r=current?.response;
+ const ready=allowed&&!!q.periodId&&!!q.publicationVersion;
+ const resource=useScopedResource(key,ready,async signal=>{
+  const r=await workspaceRepository(token).section(context.id,section,query,signal);
+  if(r.section!==section||r.root.id!==q.rootId||r.synthetic!==true)throw Error('Unexpected workspace response');
+  return r;
+ },onLogout);
  if(!allowed)return <div className="panel empty">This assignment has no access to this workspace.</div>;
- if(!q.periodId||!q.publicationVersion)return <div className="panel empty">Select a reporting period and publication.</div>;
- if(current?.error)return <div className="panel empty" role="alert"><AlertCircle size={22}/>{current.error}<button className="secondary" onClick={()=>setRetry(x=>x+1)}>Retry</button></div>;
- if(!r)return <div className="panel loading" role="status"><RefreshCw size={22}/> Loading authorised workspace…</div>;
- if(section==='priority')return <RiskWorkspace key={key} data={r.result as Priority} assignmentId={context.id} q={query} token={token} onLogout={onLogout} onRefresh={()=>setRetry(x=>x+1)}/>;
- if(section==='interventions'){const p=r.result as Interventions;return <><Kpis items={[['Interventions',p.total.total,'Case-period linked'],['Overdue milestones',p.total.overdueTasks,'Current implementation'],['Accepted outcomes',p.total.acceptedCurrentOutcomes,'Independently reviewed'],['Estimated approved cost',money(p.total.estimatedApprovedCost),'Not expenditure']]}/><Panel title="Intervention lifecycle"><div className="grid grid-cols-[repeat(auto-fit,minmax(145px,1fr))] gap-3 p-4">{Object.entries(p.total.states).map(([k,v])=><div key={k} className="rounded-keic border border-keic-border p-3"><span className="block text-xs text-keic-muted">{human(k)}</span><strong className="mt-1 block text-2xl font-semibold tabular-nums text-keic-navy">{v}</strong></div>)}{!Object.keys(p.total.states).length&&<div>No interventions in this scope.</div>}</div></Panel>{p.items.length>0&&<section className="panel register"><div className="panel-heading"><h2>Geographic intervention summary</h2></div><div className="table-scroll"><table><thead><tr><th>Area</th><th>Total</th><th>Overdue tasks</th><th>Accepted outcomes</th><th>Estimated cost</th></tr></thead><tbody>{p.items.map(i=><tr key={i.id}><td>{i.name}</td><td>{i.statistics.total}</td><td>{i.statistics.overdueTasks}</td><td>{i.statistics.acceptedCurrentOutcomes}</td><td>{money(i.statistics.estimatedApprovedCost)}</td></tr>)}</tbody></table></div></section>}</>}
- const p=r.result as Freshness;return <><Kpis items={[['Observed sources',p.sources.length,'Published source evidence'],['Stale sources',p.sources.filter(s=>s.status==='STALE').length,'Configured refresh expectation']]}/><section className="panel"><div className="panel-heading"><div><h2>Source observation register</h2><p>Observed sources only; not an expected-source completeness assessment.</p></div></div><div className="table-scroll"><table><thead><tr><th>Source</th><th>Oldest observation</th><th>Latest observation</th><th>Reporting institutions</th><th>Refresh expectation</th><th>Status</th></tr></thead><tbody>{p.sources.map(s=><tr key={s.sourceCode}><td>{s.sourceCode}</td><td>{date(s.oldestObservedAt)}</td><td>{date(s.latestObservedAt)}</td><td>{s.reportingInstitutions}</td><td>{s.refreshHours===null?'Not configured':s.refreshHours+' h'}</td><td>{human(s.status)}</td></tr>)}</tbody></table>{!p.sources.length&&<div className="empty">No eligible source observations in this scope.</div>}</div></section></>
+ if(!ready)return <div className="panel empty">Select a reporting period and publication.</div>;
+ const r=resource.data;
+ if(!r)return <ResourceState error={resource.error} onRetry={resource.reload}/>;
+ if(section==='priority')return <RiskWorkspace key={key} data={r.result as Priority} assignmentId={context.id} q={query} token={token} onLogout={onLogout} onRefresh={resource.reload}/>;
+ if(section==='interventions')return <InterventionSummary data={r.result as Interventions}/>;
+ return <FreshnessRegister data={r.result as Freshness}/>;
 }
