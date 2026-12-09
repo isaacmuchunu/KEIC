@@ -47,6 +47,16 @@ test('workspace context isolates national, county, subcounty and institution ass
  const tr=await service.report(tsc.id,ta.id,{...q,rootId:kiambu.id,domain:'WORKFORCE',metric:'teacher_coverage',dimensions:'{"staffCategory":"ALL","measureUnit":"HEADCOUNT"}'});assert.equal(tr.root.id,kiambu.id);
  const school=await db.institution.findUniqueOrThrow({where:{code:'DEMO-SCHOOL-001'}});
  const schoolQuery={...q,rootId:school.id};
+ const reg=await db.permission.upsert({where:{code:'registry:read'},create:{code:'registry:read',description:'read registry'},update:{}});
+ await db.rolePermission.upsert({where:{roleId_permissionId:{roleId:c.roleId,permissionId:reg.id}},create:{roleId:c.roleId,permissionId:reg.id},update:{}});
+ const identityQuery={rootId:kiambu.id,periodId:period.id,domain:'LEARNERS',purpose:'DEMO'};
+ const identity=await service.institutionIdentity(county.id,c.id,school.id,identityQuery);
+ assert.equal(identity.school.id,school.id);assert.equal(identity.synthetic,true);assert.ok(identity.school.levels.includes('PRIMARY'));assert.ok(identity.school.levels.includes('JUNIOR'));
+ await assert.rejects(()=>service.institutionIdentity(county.id,c.id,school.id,{...identityQuery,rootId:root.id}),e=>e.getStatus()===404);
+ await assert.rejects(()=>service.institutionIdentity(county.id,c.id,school.id,{...identityQuery,purpose:'UNAPPROVED'}),e=>e.getStatus()===404);
+ await assert.rejects(()=>service.institutionIdentity(county.id,c.id,root.id,identityQuery),e=>e.getStatus()===404);
+ await assert.rejects(()=>service.institutionIdentity(national.id,c.id,school.id,identityQuery),e=>e.getStatus()===404);
+
  for(const [actor,assignment] of [[national,n],[county,c],[scde,a]]){
   const profile=await service.report(actor.id,assignment.id,schoolQuery);
   assert.equal(profile.kind,'INSTITUTION');assert.equal(profile.root.id,school.id);assert.equal(profile.root.tier,'INSTITUTION');assert.ok(!('geometry' in profile));assert.ok(!('items' in profile));

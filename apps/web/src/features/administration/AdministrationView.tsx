@@ -1,3 +1,4 @@
+import {RegisterSummary} from '../../components/RegisterSummary';
 import {ResourceState} from '../../components/ResourceState';
 import {useScopedResource} from '../../hooks/useScopedResource';
 import {useConfirmedMutation} from '../../hooks/useConfirmedMutation';
@@ -12,6 +13,7 @@ export function AdministrationView({assignmentId,q,token,onLogout}:{assignmentId
  const d=resource.data;if(!d)return q.periodId?<ResourceState error={resource.error} onRetry={resource.reload}/>:<div className="empty">Select reporting period.</div>;
  const submit=(fn:()=>Promise<unknown>)=>void mutation.execute(fn,()=>{},resource.reload);
  return <div className="flex flex-col gap-4">
+ <RegisterSummary label="Authorised configuration summary" bounded={d.truncated} items={[...(d.permissions.registry?[{label:'Registered institutions',value:d.institutions.length},{label:'Jurisdictions',value:d.jurisdictions.length}]:[]),...(d.permissions.assign?[{label:'Active visible assignments',value:d.assignments.filter(a=>a.active).length}]:[]),...(d.permissions.source?[{label:'Enabled source channels',value:d.sources.filter(s=>s.enabled).length}]:[]),...(d.permissions.academic?[{label:'Curriculum versions',value:d.curricula.length}]:[])]}/>
  {mutation.error&&<p role="alert" className="notice">{mutation.error}</p>}{mutation.message&&!mutation.error&&<p role="status" className="notice">{mutation.message}</p>}
  {d.permissions.createSchool&&<SchoolForm data={d} busy={mutation.busy} onCreate={input=>submit(()=>repo.school(input))}/>}
  {d.permissions.registry&&<RegistryPanel data={d}/>}
