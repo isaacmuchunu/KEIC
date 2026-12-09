@@ -15,7 +15,8 @@ import {IntelligenceService} from './intelligence';
 import {metrics,metric} from './domain/analytics';
 import {topology} from './domain/geographic';
 import {riskNext,type RiskAction} from './domain/workflow';
-import {RiskService} from './risk';
+import {RiskService,Draft,Revision,Decision} from './risk';
+import {canonical} from './domain/import-validation';
 import {freshness} from './domain/cross-domain';
 import {RiskPriorityService} from './risk-priority';
 import {RiskCaseService} from './risk-cases';
@@ -36,6 +37,9 @@ class SectionQuery extends DataQuery{ @Type(()=>Number) @IsInt() @Min(1) @Max(21
 class DataCsv extends IntersectionType(DataQuery,CsvBatch){}
 class DataCorrection extends IntersectionType(DataQuery,CorrectionDto){}
 class DataAction extends DataQuery{ @IsIn(['validate','approve','reject','publish']) action:'validate'|'approve'|'reject'|'publish'; @IsOptional() @IsString() @Length(1,500) reason?:string; }
+class RuleDraft extends IntersectionType(DataQuery,Draft){}
+class RuleRevision extends IntersectionType(DataQuery,Revision){}
+class RuleDecision extends IntersectionType(DataQuery,Decision){ @IsIn(['approve','retire']) action:'approve'|'retire'; }
 class OutcomeVerify extends IntersectionType(SectionQuery,Verify){}
 class OutcomeCorrect extends IntersectionType(SectionQuery,Correct){}
 class ExecutionAssign extends IntersectionType(SectionQuery,Assign){}
@@ -175,6 +179,39 @@ export class WorkspaceService{
   if(process.env.NODE_ENV==='production'||process.env.KEIC_DISPOSABLE_DB!=='YES'||process.env.KEIC_SYNTHETIC_IMPORTS!=='true'||process.env.KEIC_SYNTHETIC_PUBLICATION!=='true')throw new ForbiddenException('Synthetic data only');
   try{return await this.db.$transaction(async tx=>{await tx.$queryRaw`SELECT set_config('keic.actor_id',${actor},true)`;return fn(tx);},{isolationLevel:'Serializable',timeout:60000});}catch(e){if(e instanceof Prisma.PrismaClientKnownRequestError&&['P2002','P2034'].includes(e.code))throw new BadRequestException('Concurrent data change; reload');throw e;}
  }
+ private async directRiskScope(tx:Prisma.TransactionClient,actor:string,assignmentId:string,q:DataQuery,permission:string){
+  if(process.env.KEIC_SYNTHETIC_RISK!=='true')throw new ForbiddenException('Synthetic risk only');
+  const a=(await this.assignments(tx,actor,assignmentId))[0];
+  if(!a?.institution||a.institution.id!==q.rootId||!can(a,q.domain,q.purpose,permission))throw new NotFoundException();
+  await this.sectionScope(tx,a,q);return {a,scope:{institutionId:q.rootId,domain:q.domain,purpose:q.purpose}};
+ }
+ async rules(actor:string,assignmentId:string,q:DataQuery){return this.run(actor,async tx=>{
+  const {a}=await this.directRiskScope(tx,actor,assignmentId,q,'risk:rule:read');
+  const draft=can(a,q.domain,q.purpose,'risk:rule:draft'),approve=can(a,q.domain,q.purpose,'risk:rule:approve');
+  const rows=await tx.riskRule.findMany({where:{domain:q.domain,purpose:q.purpose,scopeKey:'INSTITUTION:'+q.rootId,code:{startsWith:'DEMO-RISK-'}},include:{versions:{include:{definition:{select:{code:true,unit:true}}},orderBy:{version:'desc'},take:21}},orderBy:{id:'asc'},take:101});
+  const defs=await tx.indicatorDefinition.findMany({where:{domain:q.domain,state:'DRAFT',code:{not:'reported_enrolment'}},take:101});
+  const definitions=defs.filter(d=>{const m=metric(d.code);return !!m&&m.version===d.version&&canonical(m)===canonical(d.formula)}).map(d=>({id:d.id,code:d.code,unit:d.unit,dimensions:d.allowedDimensions}));
+  await tx.auditEvent.create({data:{actor,action:'workspace.rules.read',target:q.rootId,detail:{assignmentId}}});
+  return {canDraft:draft,definitions,items:rows.slice(0,100).map(r=>({id:r.id,name:r.name,versions:r.versions.slice(0,20).map((v,index)=>({id:v.id,version:v.version,state:v.state,definition:v.definition,dimensionKey:v.dimensionKey,threshold:v.threshold,operator:v.operator,minimumCoverage:v.minimumCoverage,maxAgeHours:v.maxAgeHours,severity:v.severity,approvalRationale:v.approvalRationale,actions:[...(draft&&index===0&&v.state!=='DRAFT'?['revise']:[]),...(approve&&v.createdBy!==actor&&v.createdBy!=='UNRESOLVED'&&v.state==='DRAFT'?['approve']:[]),...(approve&&v.createdBy!==actor&&v.state==='APPROVED'?['retire']:[])]}))})),truncated:rows.length>100||rows.some(r=>r.versions.length>20)||defs.length>100,synthetic:true};
+ });}
+ async ruleDraft(actor:string,assignmentId:string,q:RuleDraft){return this.risk.run(actor,async tx=>{
+  const {a,scope}=await this.directRiskScope(tx,actor,assignmentId,q,'risk:rule:read');if(!can(a,q.domain,q.purpose,'risk:rule:draft')||q.institutionId!==scope.institutionId)throw new NotFoundException();return this.risk.draft(actor,q,tx);
+ });}
+ async ruleRevise(actor:string,assignmentId:string,id:string,q:RuleRevision){return this.risk.run(actor,async tx=>{
+  const {a,scope}=await this.directRiskScope(tx,actor,assignmentId,q,'risk:rule:read');if(!can(a,q.domain,q.purpose,'risk:rule:draft')||q.institutionId!==scope.institutionId)throw new NotFoundException();return this.risk.revise(actor,id,q,tx);
+ });}
+ async ruleDecision(actor:string,assignmentId:string,id:string,q:RuleDecision){return this.risk.run(actor,async tx=>{
+  const {a,scope}=await this.directRiskScope(tx,actor,assignmentId,q,'risk:rule:read');if(!can(a,q.domain,q.purpose,'risk:rule:approve')||q.institutionId!==scope.institutionId)throw new NotFoundException();return q.action==='approve'?this.risk.approve(actor,id,q,tx):this.risk.retire(actor,id,q,tx);
+ });}
+ async inbox(actor:string,assignmentId:string,q:DataQuery){return this.run(actor,async tx=>{
+  const {scope}=await this.directRiskScope(tx,actor,assignmentId,q,'risk:case:read');
+  const result=await this.cases.notifications(actor,scope,tx);
+  // Inbox spans case periods for this institution; no notification content from another assignment.
+  return result;
+ });}
+ async inboxRead(actor:string,assignmentId:string,id:string,q:DataQuery){return this.risk.run(actor,async tx=>{
+  const {scope}=await this.directRiskScope(tx,actor,assignmentId,q,'risk:case:read');return this.cases.markRead(actor,id,scope,tx);
+ });}
  async dataRegister(actor:string,assignmentId:string,q:DataQuery){return this.run(actor,async tx=>{
   const s=await this.dataScope(tx,actor,assignmentId,q),result=await dataRegister(tx,s);
   await tx.auditEvent.create({data:{actor,action:'workspace.data.list',target:q.rootId,detail:{assignmentId,count:result.items.length}}});return result;
@@ -371,5 +408,11 @@ export class WorkspaceController{
  @Get(':assignmentId/data/:batchId') @Header('Cache-Control','no-store') dataDetail(@Req() r:ActorRequest,@Param('assignmentId',ParseUUIDPipe) id:string,@Param('batchId',ParseUUIDPipe) bid:string,@Query() q:DataQuery){return this.service.dataDetail(r.actor,id,bid,q);}
  @Post(':assignmentId/data/:batchId/actions') @Header('Cache-Control','no-store') dataAction(@Req() r:ActorRequest,@Param('assignmentId',ParseUUIDPipe) id:string,@Param('batchId',ParseUUIDPipe) bid:string,@Body() q:DataAction){return this.service.dataAction(r.actor,id,bid,q);}
  @Post(':assignmentId/data/corrections') @Header('Cache-Control','no-store') dataCorrection(@Req() r:ActorRequest,@Param('assignmentId',ParseUUIDPipe) id:string,@Body() q:DataCorrection){return this.service.dataCorrection(r.actor,id,q);}
+ @Get(':assignmentId/rules') @Header('Cache-Control','no-store') rules(@Req() r:ActorRequest,@Param('assignmentId',ParseUUIDPipe) id:string,@Query() q:DataQuery){return this.service.rules(r.actor,id,q);}
+ @Post(':assignmentId/rules') @Header('Cache-Control','no-store') ruleDraft(@Req() r:ActorRequest,@Param('assignmentId',ParseUUIDPipe) id:string,@Body() q:RuleDraft){return this.service.ruleDraft(r.actor,id,q);}
+ @Post(':assignmentId/rules/:ruleId/revise') @Header('Cache-Control','no-store') ruleRevise(@Req() r:ActorRequest,@Param('assignmentId',ParseUUIDPipe) id:string,@Param('ruleId',ParseUUIDPipe) rid:string,@Body() q:RuleRevision){return this.service.ruleRevise(r.actor,id,rid,q);}
+ @Post(':assignmentId/rules/:ruleId/decisions') @Header('Cache-Control','no-store') ruleDecision(@Req() r:ActorRequest,@Param('assignmentId',ParseUUIDPipe) id:string,@Param('ruleId',ParseUUIDPipe) rid:string,@Body() q:RuleDecision){return this.service.ruleDecision(r.actor,id,rid,q);}
+ @Get(':assignmentId/inbox') @Header('Cache-Control','no-store') inbox(@Req() r:ActorRequest,@Param('assignmentId',ParseUUIDPipe) id:string,@Query() q:DataQuery){return this.service.inbox(r.actor,id,q);}
+ @Post(':assignmentId/inbox/:notificationId/read') @Header('Cache-Control','no-store') inboxRead(@Req() r:ActorRequest,@Param('assignmentId',ParseUUIDPipe) id:string,@Param('notificationId',ParseUUIDPipe) nid:string,@Body() q:DataQuery){return this.service.inboxRead(r.actor,id,nid,q);}
  @Get(':assignmentId/report') @Header('Cache-Control','no-store') report(@Req() r:ActorRequest,@Param('assignmentId',ParseUUIDPipe) id:string,@Query() q:ReportQuery){return this.service.report(r.actor,id,q);}
 }

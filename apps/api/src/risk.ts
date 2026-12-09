@@ -14,7 +14,7 @@ export class RiskScope{
  @IsEnum(Domain) domain:Domain;
  @IsString() @Length(1,80) purpose:string;
 }
-class Draft extends RiskScope{
+export class Draft extends RiskScope{
  @IsUUID() definitionId:string;
  @IsString() @Length(3,150) name:string;
  @IsEnum(ComparisonOperator) operator:ComparisonOperator;
@@ -24,8 +24,8 @@ class Draft extends RiskScope{
  @IsEnum(RiskSeverity) severity:RiskSeverity;
  @IsOptional() @IsString() @Length(2,2000) dimensions?:string;
 }
-class Decision extends RiskScope{@IsString() @Length(5,500) rationale:string;}
-class Revision extends RiskScope{
+export class Decision extends RiskScope{@IsString() @Length(5,500) rationale:string;}
+export class Revision extends RiskScope{
  @IsString() @Matches(/^-?\d{1,18}(\.\d{1,6})?$/) threshold:string;
  @IsEnum(ComparisonOperator) operator:ComparisonOperator;
  @IsInt() @Min(1) @Max(100) minimumCoverage:number;
@@ -67,7 +67,7 @@ export class RiskService{
   await tx.auditEvent.create({data:{actor,action:'risk.quality.read',target:q.institutionId,detail:{purpose:q.purpose,domain:q.domain,count:Math.min(issues.length,100)}}});
   return {items:issues.slice(0,100),truncated:issues.length>100,publicationVersion:latest?.version??null,synthetic:true,classification:'DATA_QUALITY_NOT_SUBSTANTIVE_RISK'};
  });}
- async draft(actor:string,q:Draft){return this.run(actor,async tx=>{
+ async draft(actor:string,q:Draft,existingTx?:Prisma.TransactionClient){const work=async(tx:Prisma.TransactionClient)=>{
   await this.authorise(tx,actor,q,'risk:rule:draft');
   const d=await tx.indicatorDefinition.findUnique({where:{id:q.definitionId}});
   const m=d&&metric(d.code);
@@ -83,23 +83,23 @@ export class RiskService{
   const r=await tx.riskRuleVersion.create({data:{ruleId:family.id,version:1,definitionId:d.id,dimensionKey:canonical(filters),createdBy:actor,operator:q.operator,threshold,minimumCoverage:q.minimumCoverage,maxAgeHours:q.maxAgeHours,severity:q.severity,effectiveFrom:new Date()}});
   await tx.auditEvent.create({data:{actor,action:'risk.rule.drafted',target:r.id,detail:{definitionId:d.id,domain:q.domain,purpose:q.purpose}}});
   return {id:r.id,ruleId:family.id,state:r.state,synthetic:true};
- });}
- async revise(actor:string,id:string,q:Revision){return this.run(actor,async tx=>{
+ };return existingTx?work(existingTx):this.run(actor,work);}
+ async revise(actor:string,id:string,q:Revision,existingTx?:Prisma.TransactionClient){const work=async(tx:Prisma.TransactionClient)=>{
   await this.authorise(tx,actor,q,'risk:rule:draft');const r=await this.rule(tx,id,q);
   const latest=await tx.riskRuleVersion.findFirst({where:{ruleId:r.ruleId},orderBy:{version:'desc'}});
   if(latest?.id!==r.id||r.state==='DRAFT')throw new ConflictException('Revision requires latest non-draft version');
   const threshold=new Prisma.Decimal(q.threshold);if(!threshold.isFinite()||threshold.lt(0))throw new BadRequestException('Invalid threshold');
   const next=await tx.riskRuleVersion.create({data:{ruleId:r.ruleId,version:r.version+1,definitionId:r.definitionId,dimensionKey:r.dimensionKey,createdBy:actor,operator:q.operator,threshold,minimumCoverage:q.minimumCoverage,maxAgeHours:q.maxAgeHours,severity:q.severity,effectiveFrom:new Date()}});
   await tx.auditEvent.create({data:{actor,action:'risk.rule.revised',target:next.id,detail:{previousId:id}}});return {id:next.id,version:next.version,state:next.state,synthetic:true};
- });}
- async retire(actor:string,id:string,q:Decision){return this.run(actor,async tx=>{
+ };return existingTx?work(existingTx):this.run(actor,work);}
+ async retire(actor:string,id:string,q:Decision,existingTx?:Prisma.TransactionClient){const work=async(tx:Prisma.TransactionClient)=>{
   await this.authorise(tx,actor,q,'risk:rule:approve');const r=await this.rule(tx,id,q);
   if(r.state!=='APPROVED'||r.createdBy===actor)throw new ConflictException('Independent retirement of approved rule required');
   const now=new Date();if(now<=r.effectiveFrom)throw new ConflictException('Retirement interval invalid');
   await tx.riskRuleVersion.update({where:{id},data:{state:'RETIRED',effectiveUntil:now}});
   await tx.auditEvent.create({data:{actor,action:'risk.rule.retired',target:id,detail:{rationale:q.rationale}}});return {id,state:'RETIRED',synthetic:true};
- });}
- async approve(actor:string,id:string,q:Decision){return this.run(actor,async tx=>{
+ };return existingTx?work(existingTx):this.run(actor,work);}
+ async approve(actor:string,id:string,q:Decision,existingTx?:Prisma.TransactionClient){const work=async(tx:Prisma.TransactionClient)=>{
   await this.authorise(tx,actor,q,'risk:rule:approve');
   const r=await this.rule(tx,id,q);
   if(r.state!=='DRAFT')throw new ConflictException('Rule is not draft');
@@ -112,7 +112,7 @@ export class RiskService{
   const latest=await tx.dataPublication.findFirst({where:{synthetic:true},orderBy:{version:'desc'}});
   if(latest)await tx.outboxEvent.create({data:{eventType:'risk.snapshots.ready',aggregateType:'RiskRuleVersion',aggregateId:id,aggregateVersion:r.version,payload:{publicationId:latest.id,publicationVersion:latest.version,synthetic:true}}});
   await tx.auditEvent.create({data:{actor,action:'risk.rule.approved',target:id,detail:{rationale:q.rationale,synthetic:true}}});return {id,state:updated.state,synthetic:true};
- });}
+ };return existingTx?work(existingTx):this.run(actor,work);}
  async evaluate(actor:string,id:string,q:Evaluate,existingTx?:Prisma.TransactionClient){const work=async(tx:Prisma.TransactionClient)=>{
   await this.authorise(tx,actor,q,'risk:evaluate');
   const r=await this.rule(tx,id,q),now=new Date();

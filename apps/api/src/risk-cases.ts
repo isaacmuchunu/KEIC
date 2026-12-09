@@ -34,7 +34,7 @@ export class RiskCaseService{
   if(memberships.length!==1||memberships[0].jurisdictionId!==c.jurisdictionId||memberships[0].validFrom>period.startsAt||memberships[0].validUntil&&(memberships[0].validUntil<=now||memberships[0].validUntil<period.endsAt))throw new NotFoundException();
   return c;
  }
- async notifications(actor:string,q:RiskScope){return this.risk.run(actor,async tx=>{
+ async notifications(actor:string,q:RiskScope,existingTx?:Prisma.TransactionClient){const work=async(tx:Prisma.TransactionClient)=>{
   await this.risk.authorise(tx,actor,q,'risk:case:read');
   // Use scoped case IDs to select only the caller's safe notification records.
   const ids=await tx.riskCase.findMany({where:{institutionId:q.institutionId,periodId:{not:null},rule:{domain:q.domain,purpose:q.purpose,scopeKey:'INSTITUTION:'+q.institutionId,code:{startsWith:'DEMO-RISK-'}}},select:{id:true},take:501});
@@ -43,8 +43,8 @@ export class RiskCaseService{
   const items=valid.length?await tx.notificationRecord.findMany({where:{recipientId:actor,channel:'IN_APP',templateCode:'RISK_CASE_ASSIGNED',OR:valid.map(id=>({eventKey:{startsWith:id+':'}}))},select:{id:true,eventKey:true,templateCode:true,safePayload:true,createdAt:true,readAt:true},orderBy:[{createdAt:'desc'},{id:'asc'}],take:101}):[];
   await tx.auditEvent.create({data:{actor,action:'risk.notifications.read',target:q.institutionId,detail:{domain:q.domain,purpose:q.purpose,count:Math.min(items.length,100)}}});
   return {items:items.slice(0,100),truncated:items.length>100,synthetic:true};
- });}
- async markRead(actor:string,id:string,q:RiskScope){return this.risk.run(actor,async tx=>{
+ };return existingTx?work(existingTx):this.risk.run(actor,work);}
+ async markRead(actor:string,id:string,q:RiskScope,existingTx?:Prisma.TransactionClient){const work=async(tx:Prisma.TransactionClient)=>{
   await this.risk.authorise(tx,actor,q,'risk:case:read');
   const n=await tx.notificationRecord.findFirst({where:{id,recipientId:actor,channel:'IN_APP',templateCode:'RISK_CASE_ASSIGNED'}});
   if(!n)throw new NotFoundException();
@@ -53,7 +53,7 @@ export class RiskCaseService{
   await this.find(tx,payload.caseId,q);
   if(!n.readAt){await tx.notificationRecord.updateMany({where:{id,recipientId:actor,readAt:null},data:{readAt:new Date()}});await tx.auditEvent.create({data:{actor,action:'risk.notification.acknowledged',target:id,detail:{caseId:payload.caseId}}});}
   return {id,read:true,synthetic:true};
- });}
+ };return existingTx?work(existingTx):this.risk.run(actor,work);}
  async list(actor:string,q:Queue,existingTx?:Prisma.TransactionClient){const work=async(tx:Prisma.TransactionClient)=>{
   await this.risk.authorise(tx,actor,q,'risk:case:read');
   const cases=await tx.riskCase.findMany({where:{institutionId:q.institutionId,periodId:q.periodId??{not:null},rule:{domain:q.domain,purpose:q.purpose,scopeKey:'INSTITUTION:'+q.institutionId,code:{startsWith:'DEMO-RISK-'}},state:q.state},orderBy:[{severity:'desc'},{openedAt:'asc'},{id:'asc'}],take:q.limit});
