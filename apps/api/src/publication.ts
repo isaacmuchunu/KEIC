@@ -11,13 +11,13 @@ class Scope {
  @IsEnum(Domain) domain:Domain;
  @IsString() @Length(1,80) purpose:string;
 }
-class CorrectionDto extends Scope {
+export class CorrectionDto extends Scope {
  @IsUUID() replacementBatchId:string;
  @IsUUID() @IsOptional() factId?:string;
  @IsUUID() @IsOptional() issueId?:string;
  @IsString() @Length(1,500) reason:string;
 }
-class RejectDto extends Scope {@IsString() @Length(1,500) reason:string;}
+export class RejectDto extends Scope {@IsString() @Length(1,500) reason:string;}
 @Injectable()
 export class PublicationService {
  constructor(private db:PrismaService,private access:AccessService){}
@@ -54,7 +54,7 @@ export class PublicationService {
    const key=factKey(r);if(keys.has(key))throw new ConflictException('Duplicate logical fact');keys.add(key);
   }
  }
- async request(actor:string,d:CorrectionDto){return this.transaction(actor,async tx=>{
+ async request(actor:string,d:CorrectionDto,existingTx?:Prisma.TransactionClient){const work=async(tx:Prisma.TransactionClient)=>{
   if(Boolean(d.factId)===Boolean(d.issueId))throw new BadRequestException('Choose exactly one fact or validation issue');
   const replacement=await this.batch(tx,actor,d.replacementBatchId,d,'correction:request');
   if(replacement.submittedBy!==actor||replacement.state!=='VALIDATED'||replacement.records.length!==1||replacement.replacementCorrection)throw new ConflictException('A new validated single-row replacement batch is required');
@@ -75,8 +75,8 @@ export class PublicationService {
   const c=await tx.correctionRequest.create({data:{factId:d.factId,issueId:d.issueId,replacementBatchId:replacement.id,requestedBy:actor,reason:d.reason,proposedChange:{replacementBatchId:replacement.id,payloadHash:replacement.records[0].payloadHash}}});
   await tx.auditEvent.create({data:{actor,action:'correction.requested',target:c.id,detail:{replacementBatchId:replacement.id}}});
   return {id:c.id,state:c.state};
- });}
- async approve(actor:string,id:string,q:Scope){return this.transaction(actor,async tx=>{
+ };return existingTx?work(existingTx):this.transaction(actor,work);}
+ async approve(actor:string,id:string,q:Scope,existingTx?:Prisma.TransactionClient){const work=async(tx:Prisma.TransactionClient)=>{
   const b=await this.batch(tx,actor,id,q,'import:approve');
   if(b.submittedBy===actor)throw new ForbiddenException('Independent reviewer required');
   if(b.state!=='VALIDATED'||(b.replacementCorrection&&b.replacementCorrection.state!=='OPEN'))throw new ConflictException('Batch cannot be approved');
@@ -90,16 +90,16 @@ export class PublicationService {
   }
   await tx.importBatch.update({where:{id},data:{state:'APPROVED',approvedBy:actor,approvedAt:new Date()}});
   await tx.auditEvent.create({data:{actor,action:'import.approved',target:id,detail:{}}});return {id,state:'APPROVED'};
- });}
- async reject(actor:string,id:string,d:RejectDto){return this.transaction(actor,async tx=>{
+ };return existingTx?work(existingTx):this.transaction(actor,work);}
+ async reject(actor:string,id:string,d:RejectDto,existingTx?:Prisma.TransactionClient){const work=async(tx:Prisma.TransactionClient)=>{
   const b=await this.batch(tx,actor,id,d,'import:approve');
   if(b.submittedBy===actor)throw new ForbiddenException();
   if(!['VALIDATED','REVIEW_REQUIRED','APPROVED'].includes(b.state))throw new ConflictException('Batch cannot be rejected');
   await tx.importBatch.update({where:{id},data:{state:'REJECTED'}});
   if(b.replacementCorrection)await tx.correctionRequest.update({where:{id:b.replacementCorrection.id},data:{state:'REJECTED',decidedBy:actor,decidedAt:new Date(),decisionReason:d.reason}});
   await tx.auditEvent.create({data:{actor,action:'import.rejected',target:id,detail:{reason:d.reason}}});return {id,state:'REJECTED'};
- });}
- async publish(actor:string,id:string,q:Scope){return this.transaction(actor,async tx=>{
+ };return existingTx?work(existingTx):this.transaction(actor,work);}
+ async publish(actor:string,id:string,q:Scope,existingTx?:Prisma.TransactionClient){const work=async(tx:Prisma.TransactionClient)=>{
   const b=await this.batch(tx,actor,id,q,'import:publish');
   if(b.state!=='APPROVED'||!b.approvedBy||b.approvedBy===b.submittedBy||b.submittedBy===actor)throw new ConflictException('Independent approval required');
   await this.batch(tx,b.approvedBy,id,q,'import:approve'); // approval must still be authorised
@@ -137,7 +137,7 @@ export class PublicationService {
   await tx.auditEvent.create({data:{actor,action:'snapshot.published',target:pub.id,detail:{batchId:id,version:pub.version,rows:b.records.length}}});
   await tx.outboxEvent.create({data:{eventType:'snapshot.published',aggregateType:'DataPublication',aggregateId:pub.id,aggregateVersion:pub.version,payload:{publicationId:pub.id,batchId:id,domain:b.domain,synthetic:true}}});
   return {id,state:'PUBLISHED',publicationId:pub.id,version:pub.version,rows:b.records.length};
- });}
+ };return existingTx?work(existingTx):this.transaction(actor,work);}
  private typed(row:PublicationRow):Partial<Prisma.FactRevisionUncheckedCreateInput>{
   // Payload is closed-schema validated before this mapping; no arbitrary keys accepted.
   const p=row.payload;

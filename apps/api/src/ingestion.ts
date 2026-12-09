@@ -18,7 +18,7 @@ class ImportRow {
  @IsISO8601({strict:true}) observedAt:string;
  @IsObject() payload:Record<string,unknown>;
 }
-class CreateBatch {
+export class CreateBatch {
  @IsUUID() sourceId:string;
  @IsUUID() contractId:string;
  @IsEnum(Domain) domain:Domain;
@@ -26,7 +26,7 @@ class CreateBatch {
  @IsString() @Length(8,120) idempotencyKey:string;
  @IsArray() @ArrayMinSize(1) @ArrayMaxSize(500) @ValidateNested({each:true}) @Type(()=>ImportRow) rows:ImportRow[];
 }
-class CsvBatch {
+export class CsvBatch {
  @IsUUID() sourceId:string;
  @IsUUID() contractId:string;
  @IsEnum(Domain) domain:Domain;
@@ -34,7 +34,7 @@ class CsvBatch {
  @IsString() @Length(8,120) idempotencyKey:string;
  @IsString() @Length(1,180000) csv:string;
 }
-class BatchQuery {
+export class BatchQuery {
  @IsEnum(Domain) domain:Domain;
  @IsString() @Length(1,80) purpose:string;
 }
@@ -44,18 +44,19 @@ export class IngestionService {
  private async authorize(actor:string,q:BatchQuery,id:string,permission:string,tx:Prisma.TransactionClient){
  const batch=await tx.importBatch.findUnique({where:{id},include:{source:true,contract:true}});
  if(process.env.KEIC_SYNTHETIC_IMPORTS!=='true'||process.env.NODE_ENV==='production'||!batch||batch.domain!==q.domain||batch.purpose!==q.purpose||!batch.synthetic||!batch.source.domains.includes(q.domain)||!batch.source.allowedPurposes.includes(q.purpose))throw new NotFoundException();
- const scope=await this.access.resolve(actor,q.domain,permission,q.purpose,batch.source.sensitivity);
+ const scope=await this.access.resolve(actor,q.domain,permission,q.purpose,batch.source.sensitivity,tx);
  const records=await tx.rawImportRecord.findMany({where:{batchId:id},select:{payload:true}});
  for(const row of records){const p=row.payload as unknown as ImportRow;if(!scope.institutionIds.includes(p.institutionId))throw new NotFoundException();}
  return batch;
  }
- async create(actor:string,d:CreateBatch){
- const source=await this.db.dataSource.findUnique({where:{id:d.sourceId}});
+ async create(actor:string,d:CreateBatch,existingTx?:Prisma.TransactionClient){
+ const client=existingTx??this.db;
+ const source=await client.dataSource.findUnique({where:{id:d.sourceId}});
  if(!source||!source.enabled||!source.domains.includes(d.domain)||!source.allowedPurposes.includes(d.purpose))throw new ForbiddenException();
  // Prototype only: synthetic sources explicitly marked by code.
  if(process.env.KEIC_SYNTHETIC_IMPORTS!=='true'||process.env.NODE_ENV==='production'||!source.code.startsWith('DEMO-'))throw new ForbiddenException('Only synthetic sources enabled');
- const scope=await this.access.resolve(actor,d.domain,'import:create',d.purpose,source.sensitivity);
- const contract=await this.db.sourceContract.findUnique({where:{id:d.contractId}});
+ const scope=await this.access.resolve(actor,d.domain,'import:create',d.purpose,source.sensitivity,client);
+ const contract=await client.sourceContract.findUnique({where:{id:d.contractId}});
  const now=new Date();
  if(!contract||contract.sourceId!==source.id||!contract.approvedBy||contract.validFrom>now||(contract.validUntil&&contract.validUntil<=now))throw new BadRequestException('Invalid source contract');
  if(d.rows.length<1||d.rows.length>500)throw new BadRequestException('Invalid batch size');
@@ -64,7 +65,7 @@ export class IngestionService {
  if(d.rows.some(row=>!contractAllows(contract.schema,row.kind)||kindDomain[row.kind]!==d.domain||validatePayload(row.kind,row.payload).includes('UNKNOWN_FIELD')))throw new BadRequestException('Invalid domain or payload field');
  const artifactHash=hash(d.rows);
  try {
- return await this.db.$transaction(async tx=>{
+ const work=async(tx:Prisma.TransactionClient)=>{
  await tx.$queryRaw`SELECT set_config('keic.actor_id',${actor},true)`;
  const existing=await tx.importBatch.findUnique({where:{sourceId_idempotencyKey:{sourceId:d.sourceId,idempotencyKey:d.idempotencyKey}}});
  if(existing){if(existing.artifactHash!==artifactHash||existing.submittedBy!==actor||existing.domain!==d.domain||existing.purpose!==d.purpose||existing.contractId!==d.contractId)throw new ConflictException('Idempotency key conflict');return {id:existing.id,state:existing.state,replayed:true};}
@@ -72,7 +73,7 @@ export class IngestionService {
  await tx.rawImportRecord.createMany({data:d.rows.map((row,i)=>({batchId:batch.id,rowNumber:i+1,payload:JSON.parse(canonical(row)) as Prisma.InputJsonValue,payloadHash:hash(row)}))});
  await tx.auditEvent.create({data:{actor,action:'import.received',target:batch.id,detail:{count:d.rows.length,domain:d.domain,purpose:d.purpose}}});
  return {id:batch.id,state:batch.state,replayed:false};
- });
+ };return existingTx?work(existingTx):await this.db.$transaction(work);
  }catch(e){if(e instanceof Prisma.PrismaClientKnownRequestError&&e.code==='P2002')throw new ConflictException('Concurrent import; retry with same key');throw e;}
  }
  async status(actor:string,q:BatchQuery,id:string){
@@ -83,8 +84,8 @@ export class IngestionService {
  return {id:batch.id,state:batch.state,createdAt:batch.createdAt,synthetic:true,issues:await tx.validationIssue.findMany({where:{batchId:id},select:{id:true,rawRecordId:true,reasonCode:true,severity:true,state:true},take:500})};
  });
  }
- async validate(actor:string,q:BatchQuery,id:string){
- return this.db.$transaction(async tx=>{
+ async validate(actor:string,q:BatchQuery,id:string,existingTx?:Prisma.TransactionClient){
+ const work=async(tx:Prisma.TransactionClient)=>{
  await tx.$queryRaw`SELECT set_config('keic.actor_id',${actor},true)`;
  const batch=await this.authorize(actor,q,id,'import:validate',tx);
  if(!batch.source.enabled||!batch.contract.approvedBy||batch.contract.validFrom>new Date()||(batch.contract.validUntil&&batch.contract.validUntil<=new Date()))throw new ForbiddenException();
@@ -116,7 +117,7 @@ export class IngestionService {
  await tx.auditEvent.create({data:{actor,action:'import.validated',target:id,detail:{total:rows.length,invalid,state}}});
  // E07 owns fact creation, correction/revision and publication. Validation never publishes.
  return {id,state,total:rows.length,invalid,valid:rows.length-invalid};
- },{timeout:30000});
+ };return existingTx?work(existingTx):this.db.$transaction(work,{timeout:30000});
  }
 }
 @ApiTags('imports') @ApiBearerAuth() @UseGuards(AuthGuard)

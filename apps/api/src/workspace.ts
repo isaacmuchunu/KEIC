@@ -4,6 +4,11 @@ import {Domain,Prisma,Tier} from '@prisma/client';
 import {IsUUID,IsEnum,IsString,Length,IsOptional,IsInt,Min,Max,IsIn,IsISO8601} from 'class-validator';
 import {Type} from 'class-transformer';
 import {AuthGuard,ActorRequest} from './auth';
+import {IngestionService,CsvBatch} from './ingestion';
+import {PublicationService,CorrectionDto} from './publication';
+import {AccessService} from './auth';
+import {parseBatchCsv} from './domain/csv';
+import {dataRegister,batchDetail,scopedBatch,correctionOriginal,rowsAllowed,sourceFilter,type DataScope} from './workspace-data';
 import {PrismaService} from './prisma.service';
 import {GeographicIntelligenceService} from './geographic-intelligence';
 import {IntelligenceService} from './intelligence';
@@ -21,13 +26,16 @@ import {outcomeDetail} from './workspace-outcomes';
 import {executionRead,executionAssignees} from './workspace-execution';
 import {InterventionService,Create,Revise,Mutation,Decide} from './interventions';
 import {interventionRegister,interventionDetail,scopedIntervention,requireDirect,verifiedCase,type InterventionScope} from './workspace-intervention';
-class SectionQuery{
+class DataQuery{
  @IsUUID() rootId:string;
  @IsUUID() periodId:string;
  @IsEnum(Domain) domain:Domain;
  @IsString() @Length(1,80) purpose:string;
- @Type(()=>Number) @IsInt() @Min(1) @Max(2147483647) publicationVersion:number;
 }
+class SectionQuery extends DataQuery{ @Type(()=>Number) @IsInt() @Min(1) @Max(2147483647) publicationVersion:number; }
+class DataCsv extends IntersectionType(DataQuery,CsvBatch){}
+class DataCorrection extends IntersectionType(DataQuery,CorrectionDto){}
+class DataAction extends DataQuery{ @IsIn(['validate','approve','reject','publish']) action:'validate'|'approve'|'reject'|'publish'; @IsOptional() @IsString() @Length(1,500) reason?:string; }
 class OutcomeVerify extends IntersectionType(SectionQuery,Verify){}
 class OutcomeCorrect extends IntersectionType(SectionQuery,Correct){}
 class ExecutionAssign extends IntersectionType(SectionQuery,Assign){}
@@ -86,7 +94,7 @@ export class WorkspaceService{
   await tx.auditEvent.create({data:{actor,action:'workspace.contexts.read',target:actor,detail:{count:contexts.length}}});
   return {actorId:actor,contexts,periods,publications,metrics:metrics.filter(m=>allowed.has(m.domain)),synthetic:true};
  });}
- private async sectionScope(tx:Prisma.TransactionClient,a:Assignment,q:SectionQuery){
+ private async sectionScope(tx:Prisma.TransactionClient,a:Assignment,q:DataQuery){
   const period=await tx.academicPeriod.findUnique({where:{id:q.periodId}}),now=new Date();
   if(!period?.code.startsWith('DEMO-')||period.startsAt>now)throw new NotFoundException();
   if(a.institution){if(q.rootId!==a.institution.id)throw new NotFoundException();return {root:rootOf(a)!,schools:[a.institution.id]};}
@@ -157,6 +165,44 @@ export class WorkspaceService{
   const {schools}=await this.sectionScope(tx,a,q);
   return {actor,assignmentId,schools,periodId:q.periodId,domain:q.domain,purpose:q.purpose,directInstitutionId:a.institutionId,can:permission=>can(a,q.domain,q.purpose,permission)};
  }
+ private async dataScope(tx:Prisma.TransactionClient,actor:string,assignmentId:string,q:DataQuery):Promise<DataScope>{
+  const a=(await this.assignments(tx,actor,assignmentId))[0];
+  if(!a||!can(a,q.domain,q.purpose,'import:read'))throw new NotFoundException();
+  const {schools}=await this.sectionScope(tx,a,q);
+  return {actor,assignmentId,schools,periodId:q.periodId,domain:q.domain,purpose:q.purpose,can:p=>can(a,q.domain,q.purpose,p)};
+ }
+ private async dataWrite<T>(actor:string,fn:(tx:Prisma.TransactionClient)=>Promise<T>){
+  if(process.env.NODE_ENV==='production'||process.env.KEIC_DISPOSABLE_DB!=='YES'||process.env.KEIC_SYNTHETIC_IMPORTS!=='true'||process.env.KEIC_SYNTHETIC_PUBLICATION!=='true')throw new ForbiddenException('Synthetic data only');
+  try{return await this.db.$transaction(async tx=>{await tx.$queryRaw`SELECT set_config('keic.actor_id',${actor},true)`;return fn(tx);},{isolationLevel:'Serializable',timeout:60000});}catch(e){if(e instanceof Prisma.PrismaClientKnownRequestError&&['P2002','P2034'].includes(e.code))throw new BadRequestException('Concurrent data change; reload');throw e;}
+ }
+ async dataRegister(actor:string,assignmentId:string,q:DataQuery){return this.run(actor,async tx=>{
+  const s=await this.dataScope(tx,actor,assignmentId,q),result=await dataRegister(tx,s);
+  await tx.auditEvent.create({data:{actor,action:'workspace.data.list',target:q.rootId,detail:{assignmentId,count:result.items.length}}});return result;
+ });}
+ async dataDetail(actor:string,assignmentId:string,id:string,q:DataQuery){return this.run(actor,async tx=>{
+  const s=await this.dataScope(tx,actor,assignmentId,q),result=await batchDetail(tx,s,id);
+  await tx.auditEvent.create({data:{actor,action:'workspace.data.read',target:id,detail:{assignmentId}}});return result;
+ });}
+ async dataCreate(actor:string,assignmentId:string,q:DataCsv){return this.dataWrite(actor,async tx=>{
+  const s=await this.dataScope(tx,actor,assignmentId,q);if(!s.can('import:create')||!await tx.dataSource.findFirst({where:{id:q.sourceId,enabled:true,...sourceFilter(s)}}))throw new NotFoundException();
+  let rows;try{rows=parseBatchCsv(q.csv);}catch{throw new BadRequestException('Invalid CSV envelope');}if(!rowsAllowed(s,rows))throw new NotFoundException();
+  return new IngestionService(this.db,new AccessService(this.db)).create(actor,{sourceId:q.sourceId,contractId:q.contractId,domain:q.domain,purpose:q.purpose,idempotencyKey:q.idempotencyKey,rows},tx);
+ });}
+ async dataAction(actor:string,assignmentId:string,id:string,q:DataAction){return this.dataWrite(actor,async tx=>{
+  const s=await this.dataScope(tx,actor,assignmentId,q),b=await scopedBatch(tx,s,id);
+  if(!s.can(q.action==='validate'?'import:validate':q.action==='publish'?'import:publish':'import:approve'))throw new NotFoundException();
+  if(b.replacementCorrection&&['approve','publish'].includes(q.action))await correctionOriginal(tx,s,b.replacementCorrection,'correction:review');
+  const scope={domain:q.domain,purpose:q.purpose},access=new AccessService(this.db),pub=new PublicationService(this.db,access);
+  if(q.action==='validate')return new IngestionService(this.db,access).validate(actor,scope,id,tx);
+  if(q.action==='approve')return pub.approve(actor,id,scope,tx);
+  if(q.action==='publish')return pub.publish(actor,id,scope,tx);
+  if(!q.reason?.trim())throw new BadRequestException('Rejection reason required');
+  return pub.reject(actor,id,{...scope,reason:q.reason},tx);
+ });}
+ async dataCorrection(actor:string,assignmentId:string,q:DataCorrection){return this.dataWrite(actor,async tx=>{
+  const s=await this.dataScope(tx,actor,assignmentId,q);await scopedBatch(tx,s,q.replacementBatchId);await correctionOriginal(tx,s,{factId:q.factId??null,issueId:q.issueId??null},'correction:request');
+  return new PublicationService(this.db,new AccessService(this.db)).request(actor,q,tx);
+ });}
  async outcomeDetail(actor:string,assignmentId:string,id:string,q:SectionQuery){return this.run(actor,async tx=>{
   const s=await this.interventionScope(tx,actor,assignmentId,q),result=await outcomeDetail(tx,s,id,this.interventions);
   await tx.auditEvent.create({data:{actor,action:'workspace.outcome.read',target:id,detail:{assignmentId,rootId:q.rootId}}});return result;
@@ -320,5 +366,10 @@ export class WorkspaceController{
  @Get(':assignmentId/interventions/:interventionId/outcomes') @Header('Cache-Control','no-store') outcomeDetail(@Req() r:ActorRequest,@Param('assignmentId',ParseUUIDPipe) id:string,@Param('interventionId',ParseUUIDPipe) iid:string,@Query() q:SectionQuery){return this.service.outcomeDetail(r.actor,id,iid,q);}
  @Post(':assignmentId/interventions/:interventionId/outcomes') @Header('Cache-Control','no-store') outcomeVerify(@Req() r:ActorRequest,@Param('assignmentId',ParseUUIDPipe) id:string,@Param('interventionId',ParseUUIDPipe) iid:string,@Body() q:OutcomeVerify){return this.service.outcomeVerify(r.actor,id,iid,q);}
  @Post(':assignmentId/interventions/:interventionId/outcome-actions') @Header('Cache-Control','no-store') outcomeCorrect(@Req() r:ActorRequest,@Param('assignmentId',ParseUUIDPipe) id:string,@Param('interventionId',ParseUUIDPipe) iid:string,@Body() q:OutcomeCorrect){return this.service.outcomeCorrect(r.actor,id,iid,q);}
+ @Get(':assignmentId/data') @Header('Cache-Control','no-store') dataRegister(@Req() r:ActorRequest,@Param('assignmentId',ParseUUIDPipe) id:string,@Query() q:DataQuery){return this.service.dataRegister(r.actor,id,q);}
+ @Post(':assignmentId/data') @Header('Cache-Control','no-store') dataCreate(@Req() r:ActorRequest,@Param('assignmentId',ParseUUIDPipe) id:string,@Body() q:DataCsv){return this.service.dataCreate(r.actor,id,q);}
+ @Get(':assignmentId/data/:batchId') @Header('Cache-Control','no-store') dataDetail(@Req() r:ActorRequest,@Param('assignmentId',ParseUUIDPipe) id:string,@Param('batchId',ParseUUIDPipe) bid:string,@Query() q:DataQuery){return this.service.dataDetail(r.actor,id,bid,q);}
+ @Post(':assignmentId/data/:batchId/actions') @Header('Cache-Control','no-store') dataAction(@Req() r:ActorRequest,@Param('assignmentId',ParseUUIDPipe) id:string,@Param('batchId',ParseUUIDPipe) bid:string,@Body() q:DataAction){return this.service.dataAction(r.actor,id,bid,q);}
+ @Post(':assignmentId/data/corrections') @Header('Cache-Control','no-store') dataCorrection(@Req() r:ActorRequest,@Param('assignmentId',ParseUUIDPipe) id:string,@Body() q:DataCorrection){return this.service.dataCorrection(r.actor,id,q);}
  @Get(':assignmentId/report') @Header('Cache-Control','no-store') report(@Req() r:ActorRequest,@Param('assignmentId',ParseUUIDPipe) id:string,@Query() q:ReportQuery){return this.service.report(r.actor,id,q);}
 }
