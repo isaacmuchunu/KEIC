@@ -1,0 +1,12 @@
+import type {Area,Context,Grant,Metric,Report,Query,GeographicReport,Domain,Tier} from './types';
+export const scopeLabels:Record<Tier,string>;
+export const domainLabels:Record<Domain,string>;
+export function grantKey(g:Grant):string;
+export function grantFor(context:Context,key:string):Grant|undefined;
+export function initialGrant(context:Context):Grant|undefined;
+export function metricChoices(metrics:Metric[],grant:Grant):Metric[];
+export function firstMetric(metrics:Metric[],grant:Grant):Metric|undefined;
+export function drillAllowed(report:Report|null,id:string):boolean;
+export function queryKey(contextId:string,q:Query):string;
+export function visibleReport(state:{key:string;report:Report}|null,key:string):Report|null;
+export function mapFeatures(report:Report|null):GeographicReport['geometry'];
