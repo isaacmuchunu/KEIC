@@ -1,10 +1,11 @@
 // Presentation metadata only; the server and allowedSections remain the authority.
 export const groups=[
  {name:'Decision support',items:['priority','interventions','qa','inbox']},
- {name:'Data and intelligence',items:['freshness','data','reports','forecast','scenarios','models']},
+ {name:'Data and intelligence',items:['advanced','freshness','data','reports','forecast','scenarios','models']},
  {name:'Administration',items:['rules','administration','activity']}
 ];
 export const moduleDescriptions={
+ advanced:'Explore exact education cohorts, institutional distributions and matched-period comparisons.',
  priority:'Review evidence, prioritise risks and track overdue cases.',
  interventions:'Manage proposals, delivery milestones and verified outcomes.',
  qa:'Review institutional assessments and corrective actions.',

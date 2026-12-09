@@ -45,6 +45,17 @@ test('workspace context isolates national, county, subcounty and institution ass
  await assert.rejects(()=>service.report(tsc.id,ta.id,{...q,rootId:kiambu.id}),e=>e.getStatus()===404);
  await assert.rejects(()=>service.report(tsc.id,ta.id,{...q,rootId:root.id,domain:'WORKFORCE',metric:'teacher_coverage',dimensions:'{"staffCategory":"ALL","measureUnit":"HEADCOUNT"}'}),e=>e.getStatus()===404);
  const tr=await service.report(tsc.id,ta.id,{...q,rootId:kiambu.id,domain:'WORKFORCE',metric:'teacher_coverage',dimensions:'{"staffCategory":"ALL","measureUnit":"HEADCOUNT"}'});assert.equal(tr.root.id,kiambu.id);
+ const advancedQuery={...sq,profile:'ENROLMENT_EQUITY',dimensions:'{"gradeCode":"G1"}'};
+ const advanced=await service.advancedProfile(county.id,c.id,advancedQuery);
+ assert.equal(advanced.synthetic,true);assert.equal(advanced.rootId,kiambu.id);assert.equal(advanced.profile,'ENROLMENT_EQUITY');assert.equal(advanced.metrics.length,4);assert.match(advanced.lineageDigest,/^[a-f0-9]{64}$/);
+ await assert.rejects(()=>service.advancedProfile(county.id,c.id,{...advancedQuery,rootId:root.id}),e=>e.getStatus()===404);
+ await assert.rejects(()=>service.advancedProfile(county.id,c.id,{...advancedQuery,purpose:'UNAPPROVED'}),e=>e.getStatus()===404);
+ await assert.rejects(()=>service.advancedProfile(county.id,c.id,{...advancedQuery,profile:'WORKFORCE'}),e=>e.getStatus()===404);
+ await assert.rejects(()=>service.advancedProfile(county.id,c.id,{...advancedQuery,dimensions:'{"gradeCode":"G13"}'}),e=>e.getStatus()===400);
+ await assert.rejects(()=>service.advancedProfile(county.id,c.id,{...advancedQuery,previousPeriodId:period.id}),e=>e.getStatus()===409);
+ await assert.rejects(()=>service.advancedProfile(tsc.id,ta.id,advancedQuery),e=>e.getStatus()===404);
+ const staffing=await service.advancedProfile(tsc.id,ta.id,{...advancedQuery,domain:'WORKFORCE',profile:'WORKFORCE',dimensions:'{"staffCategory":"ALL","measureUnit":"HEADCOUNT"}'});
+ assert.equal(staffing.metrics.length,3);assert.equal(staffing.rootId,kiambu.id);
  const school=await db.institution.findUniqueOrThrow({where:{code:'DEMO-SCHOOL-001'}});
  const schoolQuery={...q,rootId:school.id};
  const reg=await db.permission.upsert({where:{code:'registry:read'},create:{code:'registry:read',description:'read registry'},update:{}});
