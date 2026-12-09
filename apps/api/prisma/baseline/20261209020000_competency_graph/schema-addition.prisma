@@ -1,0 +1,15 @@
+
+model CompetencyGraphReference {
+  id String @id @default(uuid())
+  curriculumId String
+  curriculum CurriculumVersion @relation(fields: [curriculumId], references: [id], onDelete: Restrict)
+  gradeCode String
+  learningAreaCode String
+  assessmentCode String
+  instrumentVersion String
+  version Int
+  sourceRef String
+  graph Json
+  synthetic Boolean @default(true)
+  @@unique([curriculumId, gradeCode, learningAreaCode, assessmentCode, instrumentVersion, version])
+}
