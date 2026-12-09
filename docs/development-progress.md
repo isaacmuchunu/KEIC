@@ -77,3 +77,6 @@ E12 final browser regression repaired at a35c4fe (both CI passed). Added synthet
 
 ## E13-B versioned reporting
 Implemented report register, frozen aggregate and source lineage digest, independent approval/publication, successor versions, controlled PDF/XLSX/CSV renderers, typed React reporting workspace and verified downloads. Tests cover denied stale data, independent approval, immutable content and file structure; latest CI pending. See api/e13-reporting.md. QA migration delimiter regression addressed. Production acceptance remains open.
+
+## E13-C forecasting
+E13-B both CI passed at 991395a. Implemented assignment-scoped matched-term enrolment, reported staffing requirement and facility occupancy forecasting with chronological selection/holdout, baseline gate, exploratory error range, lineage digest and React forecast workspace. No operational action or calibrated interval claim. See api/e13-forecasting.md. Expanded tests committed; check latest CI. Point-in-time validation and independent model governance remain open.

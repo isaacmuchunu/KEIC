@@ -21,12 +21,12 @@ export async function forecastRead(tx:Prisma.TransactionClient,actor:string,assi
  try{const x=JSON.parse(q.dimensions??'{}');if(!x||typeof x!=='object'||Array.isArray(x))throw Error();filters=x;validateFilters(original,filters);}catch{throw new BadRequestException('Invalid forecast dimensions');}
  // Project the reported additive measure, never interpret occupancy as normative demand or staffing establishment as an official recommendation.
  const m:MetricSpec={...original,operation:'SUM',numerator:q.measure==='STAFF_REQUIREMENT'?'required':q.measure==='FACILITY_OCCUPANCY'?'occupancy':'count',denominator:undefined,scale:undefined,unit:q.measure==='STAFF_REQUIREMENT'?filters.measureUnit:q.measure==='FACILITY_OCCUPANCY'?'capacity_units':'learners'};
+ const current=await scope(q.periodId); // Authorise root before reading publication or evaluating history.
  const anchor=await tx.academicPeriod.findUnique({where:{id:q.periodId}}),now=new Date(),publication=await tx.dataPublication.findFirst({where:{synthetic:true},orderBy:{version:'desc'}});
  if(!anchor?.code.startsWith('DEMO-')||!publication)throw new NotFoundException();
  if(publication.version!==q.publicationVersion||publication.createdAt>now)throw new ConflictException('Latest available publication required');
  const base={rootId:q.rootId,periodId:q.periodId,domain:q.domain,measure:q.measure,metric:q.metric,metricVersion:m.version,unit:m.unit,dimensions:filters,publicationVersion:publication.version,term:anchor.term,anchorYear:anchor.year,policy:forecastPolicy,synthetic:true,operationalAction:false,validationMode:'RETROSPECTIVE_LATEST_PUBLICATION_NOT_POINT_IN_TIME' as const};
  const unavailable=(reason:string)=>({...base,status:'INSUFFICIENT_DATA' as const,reason,observations:[],projection:null});
- const current=await scope(anchor.id); // Always enforce selected root, even if data is insufficient.
  if(anchor.endsAt>now)return unavailable('PERIOD_NOT_CLOSED');
  const nextEnd=new Date(anchor.endsAt);nextEnd.setUTCFullYear(nextEnd.getUTCFullYear()+1);
  if(nextEnd<=now||await tx.academicPeriod.count({where:{curriculumId:anchor.curriculumId,term:anchor.term,year:{gt:anchor.year},endsAt:{lte:now}}}))return unavailable('ANCHOR_NOT_LATEST_COMPLETED_MATCHED_TERM');
@@ -39,8 +39,8 @@ export async function forecastRead(tx:Prisma.TransactionClient,actor:string,assi
  for(const p of periods){const historical=await scope(p.id);if(canonical([...historical.schools].sort())!==canonical(ids))return unavailable('CHANGING_INSTITUTION_COHORT');}
  let eligible=ids;
  const gradeCode=filters.gradeCode;
- if(gradeCode&&!await tx.gradeReference.findUnique({where:{curriculumId_code:{curriculumId:anchor.curriculumId,code:gradeCode}}}))throw new BadRequestException('Unknown grade');
- const grade=gradeCode?await tx.gradeReference.findUniqueOrThrow({where:{curriculumId_code:{curriculumId:anchor.curriculumId,code:gradeCode}}}):null;
+ const grade=gradeCode?await tx.gradeReference.findUnique({where:{curriculumId_code:{curriculumId:anchor.curriculumId,code:gradeCode}}}):null;
+ if(gradeCode&&!grade)throw new BadRequestException('Unknown grade');
  const level=(grade?.level??filters.level) as Level|undefined;
  if(level){
   if(!['PRE_PRIMARY','PRIMARY','JUNIOR','SENIOR'].includes(level)||grade&&filters.level&&grade.level!==filters.level)throw new BadRequestException('Invalid level');
