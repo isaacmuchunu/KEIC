@@ -1,9 +1,11 @@
 const test=require('node:test');const assert=require('node:assert/strict');
 const {PrismaClient}=require('@prisma/client');const {AccessService}=require('../dist/auth');const {IngestionService}=require('../dist/ingestion');const {PublicationService}=require('../dist/publication');
-const db=new PrismaClient();
+const db=new PrismaClient();const api=require('../lib/synthetic/api-client.cjs')();
 test('E07 independent approval, immutable correction and atomic conflict rollback',async()=>{
  assert.equal(process.env.KEIC_DISPOSABLE_DB,'YES');
  try{
+ await require('../dist/domain/service-role').assertSyntheticApiRole(api);
+ for(const q of ['DELETE FROM "AuditEvent" WHERE false','UPDATE "Principal" SET active=false WHERE false','UPDATE "FactRevision" SET state=\'DRAFT\' WHERE false','CREATE TABLE public.forbidden_api_test(id int)','SELECT * FROM "_prisma_migrations"'])await assert.rejects(()=>api.$executeRawUnsafe(q),e=>e.code==='P2010'&&e.meta?.code==='42501');
  const school=await db.institution.findUniqueOrThrow({where:{code:'DEMO-SCHOOL-001'}});
  const actor=await db.principal.findUniqueOrThrow({where:{subject:'demo-hoi-001'}});
  const assignment=await db.roleAssignment.findFirstOrThrow({where:{principalId:actor.id},include:{entitlements:true}});
@@ -15,7 +17,7 @@ test('E07 independent approval, immutable correction and atomic conflict rollbac
   if(code==='correction:request'||code==='import:approve')await db.rolePermission.upsert({where:{roleId_permissionId:{roleId:assignment.roleId,permissionId:p.id}},create:{roleId:assignment.roleId,permissionId:p.id},update:{}});
  }
  await db.roleAssignment.create({data:{principalId:reviewer.id,organisationId:assignment.organisationId,roleId:role.id,institutionId:school.id,authorityScheme:'DEMO',validFrom:new Date('2026-01-01'),grantedBy:'fixture',entitlements:{create:{domain:'LEARNERS',purpose:'DEMO',sensitivity:'INTERNAL'}}}});
- const access=new AccessService(db),ingest=new IngestionService(db,access),service=new PublicationService(db,access);
+ const access=new AccessService(api),ingest=new IngestionService(api,access),service=new PublicationService(api,access);
  const source=await db.dataSource.findUniqueOrThrow({where:{code:'DEMO-ENROLMENT'}}),contract=await db.sourceContract.findFirstOrThrow({where:{sourceId:source.id}}),period=await db.academicPeriod.findUniqueOrThrow({where:{code:'DEMO-2026-T1'}});
  const q={domain:'LEARNERS',purpose:'DEMO'};
  const mk=async(key,count,sex='F')=>{
@@ -56,5 +58,5 @@ test('E07 independent approval, immutable correction and atomic conflict rollbac
  await service.approve(reviewer.id,fixed,q);await service.publish(reviewer.id,fixed,q);
  assert.equal((await db.validationIssue.findUniqueOrThrow({where:{id:issue.id}})).state,'RESOLVED');
  assert.equal((await db.importBatch.findUniqueOrThrow({where:{id:bad}})).state,'REVIEW_REQUIRED');
- }finally{await db.$disconnect();}
+ }finally{await api.$disconnect();await db.$disconnect();}
 });

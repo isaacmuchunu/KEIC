@@ -1,6 +1,6 @@
 const test=require('node:test');const assert=require('node:assert/strict');const {PrismaClient}=require('@prisma/client');
 const {WorkspaceService}=require('../dist/workspace');const {GeographicIntelligenceService}=require('../dist/geographic-intelligence');const {IntelligenceService}=require('../dist/intelligence');const {AccessService}=require('../dist/auth');const {RiskService}=require('../dist/risk');const {RiskCaseService}=require('../dist/risk-cases');const {RiskPriorityService}=require('../dist/risk-priority');const {InterventionService}=require('../dist/interventions');const {InterventionGeographyService}=require('../dist/intervention-geography');
-const db=new PrismaClient();
+const db=new PrismaClient();const api=require('../lib/synthetic/api-client.cjs')();
 test('E13 inspection, restricted evidence, independent issuance, complete corrective plan, rework and verified closure',async()=>{try{
  assert.equal(process.env.KEIC_DISPOSABLE_DB,'YES');assert.equal(process.env.KEIC_SYNTHETIC_QA,'true');
  const school=await db.institution.findUniqueOrThrow({where:{code:'DEMO-SCHOOL-001'}}),other=await db.institution.findUniqueOrThrow({where:{code:'DEMO-SCHOOL-002'}}),county=await db.jurisdiction.findUniqueOrThrow({where:{code:'DEMO-COUNTY-22'}}),outside=await db.jurisdiction.findUniqueOrThrow({where:{code:'DEMO-COUNTY-47'}}),root=await db.jurisdiction.findUniqueOrThrow({where:{code:'DEMO-KE'}});
@@ -13,7 +13,7 @@ test('E13 inspection, restricted evidence, independent issuance, complete correc
  const hoi=await role('school',['qa:read','qa:respond'],{institutionId:school.id});
  const unrelated=await role('other-school',['qa:read','qa:respond'],{institutionId:other.id});
  const elsewhere=await role('other-county',['qa:read','qa:inspect','qa:evidence'],{jurisdictionId:outside.id});
- const risk=new RiskService(db),ws=new WorkspaceService(db,new GeographicIntelligenceService(db),new IntelligenceService(db,new AccessService(db)),new RiskPriorityService(risk),new RiskCaseService(risk),new InterventionGeographyService(risk),new InterventionService(risk),risk);
+ const risk=new RiskService(api),ws=new WorkspaceService(api,new GeographicIntelligenceService(api),new IntelligenceService(api,new AccessService(api)),new RiskPriorityService(risk),new RiskCaseService(risk),new InterventionGeographyService(risk),new InterventionService(risk),risk);
  const q={rootId:county.id,periodId:period.id,domain:'INFRASTRUCTURE',purpose:'DEMO'},sq={...q,rootId:school.id};
  const input={...q,institutionId:school.id,title:'Synthetic infrastructure review',visitedAt:'2026-02-01T08:00:00Z',findings:[{standardRef:'DEMO-FACILITY',severity:'HIGH',title:'Synthetic facility finding',observation:'Restricted synthetic observation',evidenceRef:'DEMO-EVIDENCE:visit',evidenceHash:'a'.repeat(64)},{standardRef:'DEMO-WATER',severity:'MEDIUM',title:'Synthetic water finding',observation:'Second restricted synthetic observation',evidenceRef:'DEMO-EVIDENCE:water',evidenceHash:'b'.repeat(64)}]};
  assert.ok((await ws.bootstrap(inspector.actor)).contexts.some(x=>x.id===inspector.id));
@@ -46,4 +46,4 @@ test('E13 inspection, restricted evidence, independent issuance, complete correc
  await assert.rejects(()=>db.qaFinding.update({where:{id:ids[0]},data:{title:'Tampered'}}));
  const event=await db.qaVisitEvent.findFirstOrThrow({where:{visitId:v.id}});await assert.rejects(()=>db.qaVisitEvent.delete({where:{id:event.id}}));
  assert.equal((await db.auditEvent.count({where:{target:v.id,action:{startsWith:'workspace.qa.'}}}))>=12,true);
- }finally{await db.$disconnect()}});
+ }finally{await api.$disconnect();await db.$disconnect()}});

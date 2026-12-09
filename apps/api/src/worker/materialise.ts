@@ -8,7 +8,8 @@ function formula(m:MetricSpec):Prisma.InputJsonValue{return JSON.parse(canonical
 async function definition(tx:Prisma.TransactionClient,m:MetricSpec){
  const calculation:CalculationType=m.operation==='GAP'?'POSITIVE_GAP':m.operation==='SUM'?'SUM':'RATIO';
  const data={code:m.code,version:m.version,domain:m.domain,calculation,unit:m.unit,grain:m.kind,allowedDimensions:[...m.dimensions],formula:formula(m),state:'DRAFT' as const,effectiveFrom:new Date('2026-01-01T00:00:00Z')};
- const d=await tx.indicatorDefinition.upsert({where:{code_version:{code:m.code,version:m.version}},create:data,update:{}});
+ await tx.indicatorDefinition.createMany({data:[data],skipDuplicates:true});
+ const d=await tx.indicatorDefinition.findUniqueOrThrow({where:{code_version:{code:m.code,version:m.version}}});
  if(d.state!=='DRAFT'||d.domain!==m.domain||d.calculation!==calculation||canonical(d.formula)!==canonical(data.formula))throw Error('DEFINITION_VERSION_CONFLICT');
  return d;
 }
@@ -56,6 +57,6 @@ export async function materialise(tx:Prisma.TransactionClient,event:OutboxEvent)
    await tx.analyticalSnapshot.create({data:{...key,institutionId:school.id,jurisdictionId,numerator:result.numerator,denominator:result.denominator,value:result.value,reportingCount:result.reportingInstitutions,expectedCount:result.expectedInstitutions,suppressed:result.status==='SUPPRESSED',unavailableReason:result.reason,resultMetadata:JSON.parse(canonical(metadata)),lineage:{create:factIds.map(factId=>({factId,transformVersion:transform}))}}});
   }
  }
- if(process.env.KEIC_SYNTHETIC_RISK==='true')await tx.outboxEvent.upsert({where:{aggregateType_aggregateId_aggregateVersion_eventType:{aggregateType:'DataPublication',aggregateId:pub.id,aggregateVersion:pub.version,eventType:'risk.snapshots.ready'}},create:{eventType:'risk.snapshots.ready',aggregateType:'DataPublication',aggregateId:pub.id,aggregateVersion:pub.version,payload:{publicationId:pub.id,synthetic:true}},update:{}});
- await tx.auditEvent.create({data:{actor:'SYSTEM:E08-SYNTHETIC',action:'indicator.materialised',target:pub.id,detail:{eventId:event.id,groups:groups.size,snapshots,purpose:batch.purpose}}});
+ if(process.env.KEIC_SYNTHETIC_RISK==='true')await tx.outboxEvent.createMany({data:[{eventType:'risk.snapshots.ready',aggregateType:'DataPublication',aggregateId:pub.id,aggregateVersion:pub.version,payload:{publicationId:pub.id,synthetic:true}}],skipDuplicates:true});
+ await tx.auditEvent.createMany({data:{actor:'SYSTEM:E08-SYNTHETIC',action:'indicator.materialised',target:pub.id,detail:{eventId:event.id,groups:groups.size,snapshots,purpose:batch.purpose}}});
 }

@@ -54,16 +54,36 @@ jobs:
       - run: pnpm db:seed
       - run: node --test test/db-integration.cjs
       - run: node --test test/rls-integration.cjs
+      - name: Provision independent API database identity
+        run: |
+          set -euo pipefail
+          export KEIC_API_DB_PASSWORD="$(openssl rand -hex 32)"
+          echo "::add-mask::$KEIC_API_DB_PASSWORD"
+          echo "KEIC_API_DB_PASSWORD=$KEIC_API_DB_PASSWORD" >> "$GITHUB_ENV"
+          node scripts/provision-api.cjs
       - run: node --test test/publication-integration.cjs
       - run: node --test test/analytics-integration.cjs
-      - run: node --test test/worker-integration.cjs
+      - name: Provision independent materialiser identity and exercise actual restricted login
+        run: |
+          set -euo pipefail
+          export KEIC_WORKER_DB_PASSWORD="$(openssl rand -hex 32)"
+          echo "::add-mask::$KEIC_WORKER_DB_PASSWORD"
+          echo "KEIC_WORKER_DB_PASSWORD=$KEIC_WORKER_DB_PASSWORD" >> "$GITHUB_ENV"
+          node scripts/provision-materialiser.cjs
+          node --test test/worker-integration.cjs
       - run: node --test test/advanced-intelligence-integration.cjs
       - run: node --test test/geographic-integration.cjs
       - run: node --test test/dashboard-integration.cjs
       - run: node --test test/workspace-integration.cjs
       - run: node --test test/boundary-integration.cjs
       - run: node --test test/risk-integration.cjs
-      - run: node --test test/risk-operations-integration.cjs
+      - name: Provision independent risk evaluator login
+        run: |
+          set -euo pipefail
+          export KEIC_RISK_WORKER_DB_PASSWORD="$(openssl rand -hex 32)"
+          echo "::add-mask::$KEIC_RISK_WORKER_DB_PASSWORD"
+          node scripts/provision-risk.cjs
+          node --test test/risk-operations-integration.cjs
       - run: node --test test/workspace-case-integration.cjs
       - run: node --test test/anomaly-integration.cjs
       - run: node --test test/intervention-integration.cjs
@@ -94,6 +114,37 @@ jobs:
           done
           curl --fail --silent http://127.0.0.1:8000/health >/dev/null
           (cd apps/api && node --test test/spreadsheet-integration.cjs && node --test test/school-master-integration.cjs && node --test test/pathway-integration.cjs && node --test test/inclusion-integration.cjs && node --test test/seismograph-integration.cjs)
+      - name: Database-authenticated reporting boundary integration
+        run: |
+          set -euo pipefail
+          node scripts/provision-reporting.cjs
+          node --test test/database-reporting-integration.cjs
+      - name: Dedicated schema deployment rehearsal (empty database, no seed)
+        env:
+          PG_CONTAINER: ${{ job.services.postgres.id }}
+          KEIC_SCHEMA_DEPLOY_MODE: DISPOSABLE_REHEARSAL
+          KEIC_SCHEMA_DATABASE_NAME: keic_migration_ci
+        run: |
+          set -euo pipefail
+          migration_password="$(openssl rand -hex 32)"
+          echo "::add-mask::$migration_password"
+          docker exec -i "$PG_CONTAINER" psql -U keic -d postgres -v ON_ERROR_STOP=1 < lib/database/production-roles.sql
+          printf "ALTER ROLE keic_prod_migrator LOGIN PASSWORD '%s';\n" "$migration_password" | docker exec -i "$PG_CONTAINER" psql -U keic -d postgres -v ON_ERROR_STOP=1
+          docker exec "$PG_CONTAINER" createdb -U keic -O keic_prod_migrator -T template0 keic_migration_ci
+          docker exec "$PG_CONTAINER" psql -U keic -d keic_migration_ci -v ON_ERROR_STOP=1 -c 'REVOKE CONNECT,TEMPORARY ON DATABASE keic_migration_ci FROM PUBLIC; REVOKE CREATE ON SCHEMA public FROM PUBLIC;'
+          export KEIC_SCHEMA_DATABASE_URL="postgresql://keic_prod_migrator:$migration_password@localhost:5432/keic_migration_ci"
+          node scripts/migrate-production-schema.cjs | tee schema-migration-evidence.json
+          node scripts/migrate-production-schema.cjs
+          docker exec -i "$PG_CONTAINER" psql -U keic -d keic_migration_ci -v ON_ERROR_STOP=1 <<'SQL'
+          DO $$ BEGIN IF (SELECT count(*) FROM "Institution") <> 0 OR (SELECT count(*) FROM "ImportBatch") <> 0 OR has_database_privilege('keic_prod_api',current_database(),'CONNECT') THEN RAISE EXCEPTION 'Unexpected seed or runtime access'; END IF; END $$;
+          SQL
+          docker exec "$PG_CONTAINER" dropdb -U keic keic_migration_ci
+          docker exec "$PG_CONTAINER" psql -U keic -d postgres -v ON_ERROR_STOP=1 -c 'ALTER ROLE keic_prod_migrator NOLOGIN;'
+      - uses: actions/upload-artifact@v4
+        with:
+          name: schema-migration-evidence
+          path: apps/api/schema-migration-evidence.json
+          if-no-files-found: error
       - name: Restricted role and database assurance inventory
         run: |
           set -euo pipefail

@@ -1,20 +1,20 @@
 const test=require('node:test'),assert=require('node:assert/strict'),{readFileSync}=require('node:fs'),{createHash,randomUUID}=require('node:crypto'),{PrismaClient}=require('@prisma/client');
 const {WorkspaceService}=require('../dist/workspace');const {GeographicIntelligenceService}=require('../dist/geographic-intelligence');const {IntelligenceService}=require('../dist/intelligence');const {AccessService}=require('../dist/auth');const {RiskService}=require('../dist/risk');const {RiskCaseService}=require('../dist/risk-cases');const {RiskPriorityService}=require('../dist/risk-priority');const {InterventionService}=require('../dist/interventions');const {InterventionGeographyService}=require('../dist/intervention-geography');const {IngestionService}=require('../dist/ingestion');
-const db=new PrismaClient();
+const db=new PrismaClient();const api=require('../lib/synthetic/api-client.cjs')();
 test('E14 real CSV/XLSX parser to governed SNE publication; source authority, provenance and scope',async()=>{try{
  assert.equal(process.env.KEIC_DISPOSABLE_DB,'YES');assert.ok(process.env.KEIC_ANALYTICS_URL);
  const school=await db.institution.findUniqueOrThrow({where:{code:'DEMO-SCHOOL-001'}}),other=await db.institution.findUniqueOrThrow({where:{code:'DEMO-SCHOOL-002'}}),period=await db.academicPeriod.findUniqueOrThrow({where:{code:'DEMO-2026-T1'}}),source=await db.dataSource.findUniqueOrThrow({where:{code:'DEMO-HOI-RETURN'}}),contract=await db.sourceContract.findFirstOrThrow({where:{sourceId:source.id}});
  const author=await db.principal.findUniqueOrThrow({where:{subject:'demo-hoi-001'}}),reviewer=await db.principal.findUniqueOrThrow({where:{subject:'demo-e07-reviewer'}});
  const a=await db.roleAssignment.findFirstOrThrow({where:{principalId:author.id,institutionId:school.id}}),r=await db.roleAssignment.findFirstOrThrow({where:{principalId:reviewer.id,institutionId:school.id}});
  await db.institutionLevel.create({data:{institutionId:school.id,level:'SNE',validFrom:new Date('2026-01-01')}});
- const risk=new RiskService(db),access=new AccessService(db),ws=new WorkspaceService(db,new GeographicIntelligenceService(db),new IntelligenceService(db,access),new RiskPriorityService(risk),new RiskCaseService(risk),new InterventionGeographyService(risk),new InterventionService(risk),risk);
+ const risk=new RiskService(api),access=new AccessService(api),ws=new WorkspaceService(api,new GeographicIntelligenceService(api),new IntelligenceService(api,access),new RiskPriorityService(risk),new RiskCaseService(risk),new InterventionGeographyService(risk),new InterventionService(risk),risk);
  const q={rootId:school.id,periodId:period.id,domain:'LEARNERS',purpose:'DEMO'};
  const bytes=Buffer.from('institutionCode,observedAt,level,gradeCode,sexCode,count\r\n'+school.code+',2026-02-01T00:00:00Z,SNE,SNE_FOUNDATION,F,12\r\n'+school.code+',2026-02-01T00:00:00Z,SNE,SNE_FOUNDATION,UNKNOWN,0\r\n');
  const input={...q,sourceId:source.id,contractId:contract.id,template:'ENROLMENT',fileFormat:'CSV',contentBase64:bytes.toString('base64'),idempotencyKey:randomUUID()};
  assert.equal((await ws.dataRegister(author.id,a.id,q)).sources.find(s=>s.id===source.id).canSubmit,true);
  await assert.rejects(()=>ws.dataFile(author.id,a.id,{...input,rootId:other.id}),e=>e.getStatus()===404);
  await assert.rejects(()=>ws.dataFile(author.id,a.id,{...input,contentBase64:Buffer.from(bytes.toString().replace(school.code,other.code)).toString('base64')}),e=>e.getStatus()===404);
- await assert.rejects(()=>new IngestionService(db,access).create(author.id,{sourceId:source.id,contractId:contract.id,domain:'LEARNERS',purpose:'DEMO',idempotencyKey:randomUUID(),rows:[{institutionId:school.id,periodId:period.id,kind:'ENROLMENT',observedAt:'2026-02-01T00:00:00Z',payload:{level:'SNE',gradeCode:'SNE_FOUNDATION',sexCode:'F',count:12}}]}),e=>e.getStatus()===403);
+ await assert.rejects(()=>new IngestionService(api,access).create(author.id,{sourceId:source.id,contractId:contract.id,domain:'LEARNERS',purpose:'DEMO',idempotencyKey:randomUUID(),rows:[{institutionId:school.id,periodId:period.id,kind:'ENROLMENT',observedAt:'2026-02-01T00:00:00Z',payload:{level:'SNE',gradeCode:'SNE_FOUNDATION',sexCode:'F',count:12}}]}),e=>e.getStatus()===403);
  const csv=await ws.dataFile(author.id,a.id,input);assert.equal(csv.state,'RECEIVED');assert.equal((await ws.dataFile(author.id,a.id,input)).id,csv.id);
  const detail=await ws.dataDetail(author.id,a.id,csv.id,q);assert.equal(detail.upload.sha256,createHash('sha256').update(bytes).digest('hex'));
  const xbytes=readFileSync(process.env.KEIC_TEST_XLSX),xlsx=await ws.dataFile(author.id,a.id,{...input,fileFormat:'XLSX',contentBase64:xbytes.toString('base64'),idempotencyKey:randomUUID()});
@@ -29,4 +29,4 @@ test('E14 real CSV/XLSX parser to governed SNE publication; source authority, pr
  await assert.rejects(()=>ws.savedReportCreate(author.id,a.id,{...inputReport,dimensions:'{"level":"SNE"}'}),e=>[409,503].includes(e.getStatus()));
  await ws.savedReportMutate(author.id,a.id,saved.id,{...q,action:'submit',expectedVersion:0,rationale:'Synthetic independent review'});await ws.savedReportMutate(reviewer.id,r.id,saved.id,{...q,action:'approve',expectedVersion:1,rationale:'Synthetic profile verified'});await ws.savedReportMutate(reviewer.id,r.id,saved.id,{...q,action:'publish',expectedVersion:2,rationale:'Synthetic profile publication'});
  const download=await ws.savedReportDownload(author.id,a.id,saved.id,{...q,format:'XLSX'});assert.equal(Buffer.from(download.base64,'base64').readUInt32LE(0),0x04034b50);
- }finally{await db.$disconnect()}});
+ }finally{await api.$disconnect();await db.$disconnect()}});

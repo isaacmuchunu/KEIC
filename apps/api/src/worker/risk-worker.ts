@@ -37,14 +37,14 @@ export function riskWorker(db:PrismaClient,actor:string){
  const handle=async(tx:Prisma.TransactionClient,event:OutboxEvent)=>{
   const payload=event.payload as {publicationId?:unknown;publicationVersion?:unknown;synthetic?:unknown};
   if(event.eventType!==RISK_EVENT||event.schemaVersion!==1||payload?.synthetic!==true||typeof payload.publicationId!=='string'||!['DataPublication','RiskRuleVersion'].includes(event.aggregateType))throw Error('EVENT_CONTRACT');
-  const principal=await tx.principal.findUnique({where:{id:actor}});
+  const principal=await tx.principal.findUnique({where:{id:actor},select:{id:true,active:true}});
   if(!principal?.active)throw Error('EVALUATOR_INACTIVE');
   await tx.$queryRaw`SELECT set_config('keic.actor_id',${actor},true)`;
   const pub=await tx.dataPublication.findUnique({where:{id:payload.publicationId}});
   if(!pub?.synthetic||(event.aggregateType==='DataPublication'?(event.aggregateId!==pub.id||event.aggregateVersion!==pub.version):payload.publicationVersion!==pub.version))throw Error('INVALID_PUBLICATION');
   const latest=await tx.dataPublication.findFirst({where:{synthetic:true},orderBy:{version:'desc'}});
   if(latest?.id!==pub.id){
-   await tx.auditEvent.create({data:{actor,action:'risk.worker.superseded',target:pub.id,detail:{eventId:event.id}}});return;
+   await tx.auditEvent.createMany({data:{actor,action:'risk.worker.superseded',target:pub.id,detail:{eventId:event.id}}});return;
   }
   const now=new Date();
   const rules=await tx.riskRuleVersion.findMany({where:{...(event.aggregateType==='RiskRuleVersion'?{id:event.aggregateId,version:event.aggregateVersion}:{}),state:'APPROVED',effectiveFrom:{lte:now},OR:[{effectiveUntil:null},{effectiveUntil:{gt:now}}],rule:{scopeKey:{startsWith:'INSTITUTION:'},code:{startsWith:'DEMO-RISK-'}}},include:{rule:true},take:501});
@@ -58,7 +58,7 @@ export function riskWorker(db:PrismaClient,actor:string){
    if(!indicatorId){noPeriod++;continue;}
    await risk.evaluate(actor,r.id,{...q,indicatorId},tx);evaluated++;
   }
-  await tx.auditEvent.create({data:{actor,action:'risk.worker.completed',target:pub.id,detail:{eventId:event.id,evaluated,denied,noPeriod}}});
+  await tx.auditEvent.createMany({data:{actor,action:'risk.worker.completed',target:pub.id,detail:{eventId:event.id,evaluated,denied,noPeriod}}});
  };
  return new OutboxWorker(db,handle,RISK_EVENT,RISK_HANDLER,'Serializable');
 }

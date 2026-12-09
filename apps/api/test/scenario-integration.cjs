@@ -1,6 +1,6 @@
 const test=require('node:test'),assert=require('node:assert/strict');const {randomUUID}=require('node:crypto');const {PrismaClient}=require('@prisma/client');
 const {WorkspaceService}=require('../dist/workspace');const {GeographicIntelligenceService}=require('../dist/geographic-intelligence');const {IntelligenceService}=require('../dist/intelligence');const {AccessService}=require('../dist/auth');const {RiskService}=require('../dist/risk');const {RiskCaseService}=require('../dist/risk-cases');const {RiskPriorityService}=require('../dist/risk-priority');const {InterventionService}=require('../dist/interventions');const {InterventionGeographyService}=require('../dist/intervention-geography');const {IngestionService}=require('../dist/ingestion');const {PublicationService}=require('../dist/publication');const {cases,assumptions}=require('../lib/synthetic/scenarios.cjs');
-const db=new PrismaClient();
+const db=new PrismaClient();const api=require('../lib/synthetic/api-client.cjs')();
 test('scenario uses shared published school baseline, enforces geography and independent advisory review',async()=>{try{
  assert.equal(process.env.KEIC_DISPOSABLE_DB,'YES');assert.equal(process.env.KEIC_SYNTHETIC_SCENARIOS,'true');
  const author=await db.principal.findUniqueOrThrow({where:{subject:'demo-hoi-001'}}),reviewer=await db.principal.findUniqueOrThrow({where:{subject:'demo-e07-reviewer'}}),original=await db.institution.findUniqueOrThrow({where:{code:'DEMO-SCHOOL-001'}});
@@ -16,7 +16,7 @@ test('scenario uses shared published school baseline, enforces geography and ind
  for(const code of codes){const p=await db.permission.upsert({where:{code},create:{code,description:code},update:{}});await db.rolePermission.create({data:{roleId:role.id,permissionId:p.id}});}
  return db.roleAssignment.create({data:{principalId:principal.id,organisationId:a.organisationId,roleId:role.id,jurisdictionId,authorityScheme:'DEMO',validFrom:from,grantedBy:'fixture',entitlements:{create:cases.map(c=>({domain:c.domain,purpose:'DEMO',sensitivity:'INTERNAL'}))}}});};
  const p=['indicator:geographic:read','scenario:read','scenario:institution:read','scenario:draft','scenario:review','scenario:optimise'],grant=await createGrant('AUTHOR',author,county.id,p),review=await createGrant('REVIEWER',reviewer,sub.id,p),wrong=await createGrant('OUTSIDE',reviewer,outside.id,p),narrow=await createGrant('AGGREGATE',author,county.id,p.filter(x=>x!=='scenario:institution:read'));
- const access=new AccessService(db),ingest=new IngestionService(db,access),pub=new PublicationService(db,access),risk=new RiskService(db),ws=new WorkspaceService(db,new GeographicIntelligenceService(db),new IntelligenceService(db,access),new RiskPriorityService(risk),new RiskCaseService(risk),new InterventionGeographyService(risk),new InterventionService(risk),risk);
+ const access=new AccessService(api),ingest=new IngestionService(api,access),pub=new PublicationService(api,access),risk=new RiskService(api),ws=new WorkspaceService(api,new GeographicIntelligenceService(api),new IntelligenceService(api,access),new RiskPriorityService(risk),new RiskCaseService(risk),new InterventionGeographyService(risk),new InterventionService(risk),risk);
  let latest;const sources=[];
  for(const c of cases){const source=await db.dataSource.create({data:{code:'DEMO-SCENARIO-'+c.kind,name:'Synthetic scenario '+c.kind,ownerRef:'fixture',sensitivity:'INTERNAL',allowedPurposes:['DEMO'],domains:[c.domain],usageTerms:'Synthetic only',enabled:true,refreshHours:8760}});sources.push(source);
  const props=Object.fromEntries(Object.entries(c.payload(0)).map(([k,v])=>[k,{type:typeof v==='number'?'integer':'string'}]));
@@ -66,4 +66,4 @@ test('scenario uses shared published school baseline, enforces geography and ind
  await assert.rejects(()=>db.scenarioRun.update({where:{id:x.id},data:{title:'Tampered'}}));
  await db.dataSource.update({where:{id:sources[1].id},data:{refreshHours:1}});assert.equal((await ws.scenarioDetail(author.id,grant.id,x.id,base)).content,null);
  assert.equal(await db.factRevision.count(),before);assert.equal(await db.riskCase.count(),riskCount);
- }finally{await db.$disconnect()}});
+ }finally{await api.$disconnect();await db.$disconnect()}});

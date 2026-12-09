@@ -2,7 +2,7 @@ const test=require('node:test');const assert=require('node:assert/strict');
 const {PrismaClient}=require('@prisma/client');const {RiskService}=require('../dist/risk');const {RiskCaseService}=require('../dist/risk-cases');const {RiskPriorityService}=require('../dist/risk-priority');const {riskWorker,RISK_HANDLER}=require('../dist/worker/risk-worker');const {DashboardService}=require('../dist/dashboard');const {GeographicIntelligenceService}=require('../dist/geographic-intelligence');
 const {RiskFeedbackService}=require('../dist/risk-feedback');
 const {AccessService}=require('../dist/auth');const {IngestionService}=require('../dist/ingestion');const {PublicationService}=require('../dist/publication');const {OutboxWorker}=require('../dist/worker/outbox');const {materialise}=require('../dist/worker/materialise');
-const db=new PrismaClient();
+const db=new PrismaClient();let riskDb;
 test('E10 lifecycle: revision, queue, worker, assignment, independent verification and closure',async()=>{
  assert.equal(process.env.KEIC_DISPOSABLE_DB,'YES');
  try{
@@ -53,7 +53,10 @@ test('E10 lifecycle: revision, queue, worker, assignment, independent verificati
  assert.equal((await db.riskRuleVersion.findUniqueOrThrow({where:{id:good.id}})).state,'RETIRED');
  assert.equal((await risk.list(author.id,{...scope,ruleId:c.ruleId})).items[0].versions.length,2);
  process.env.KEIC_RISK_WORKER_PRINCIPAL_ID=author.id;
- const worker=riskWorker(db,author.id);
+ const u=new URL(process.env.DATABASE_URL);u.username='keic_risk_evaluator';u.password=process.env.KEIC_RISK_WORKER_DB_PASSWORD;
+ riskDb=new PrismaClient({datasourceUrl:u.href});await require('../dist/domain/service-role').assertRiskEvaluatorRole(riskDb);
+ for(const q of ['SELECT subject FROM "Principal"','SELECT * FROM "RawImportRecord"','UPDATE "RiskRuleVersion" SET state=\'APPROVED\' WHERE false','UPDATE "OutboxEvent" SET payload=\'{}\'::jsonb WHERE false','SELECT * FROM "AuditEvent"'])await assert.rejects(()=>riskDb.$executeRawUnsafe(q),e=>e.code==='P2010'&&e.meta?.code==='42501');
+ const worker=riskWorker(riskDb,author.id);
  let processed=0;
  for(let i=0;i<30;i++){const result=await worker.once();if(result==='IDLE')break;assert.equal(result,'DELIVERED');processed++;}
  assert.ok(processed>0);
@@ -104,5 +107,5 @@ test('E10 lifecycle: revision, queue, worker, assignment, independent verificati
  assert.equal(carried.result,'CLEAR');assert.equal(carried.observedValue.toString(),'70');
  const history=await db.riskCaseTransition.findMany({where:{caseId:c.id},orderBy:{sequence:'asc'}});
  assert.deepEqual(history.map(x=>x.sequence),[0,1,2,3,4,5,6,7,8,9]);
- }finally{delete process.env.KEIC_RISK_WORKER_PRINCIPAL_ID;await db.$disconnect();}
+ }finally{delete process.env.KEIC_RISK_WORKER_PRINCIPAL_ID;await riskDb?.$disconnect();await db.$disconnect();}
 });
