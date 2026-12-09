@@ -17,6 +17,7 @@ import {topology} from './domain/geographic';
 import {riskNext,type RiskAction} from './domain/workflow';
 import {RiskService,Draft,Revision,Decision} from './risk';
 import {QaCreate,QaMutation,qaList,qaDetail,qaCreate,qaMutate,type QaScope} from './workspace-qa';
+import {ForecastOptions,forecastRead} from './workspace-forecast';
 import {reportDigest,type ReportPayload} from './domain/report-document';
 import {ReportCreate,ReportMutation,ReportDownload,reportRegister,reportDetail,reportCreate,reportMutate,reportDownload,type ReportingScope} from './workspace-reporting';
 import {exportCsv} from './domain/export';
@@ -73,6 +74,7 @@ class ReportQuery extends SectionQuery{
  @IsString() @Length(1,80) metric:string;
  @IsOptional() @IsString() @Length(2,2000) dimensions?:string;
 }
+class ForecastRequest extends IntersectionType(ReportQuery,ForecastOptions){}
 class SavedReportCreate extends IntersectionType(ReportQuery,ReportCreate){}
 class SavedReportMutation extends IntersectionType(DataQuery,ReportMutation){}
 class SavedReportDownload extends IntersectionType(DataQuery,ReportDownload){}
@@ -101,7 +103,7 @@ export class WorkspaceService{
   const contexts=assignments.flatMap(a=>{
    const root=rootOf(a)!;
    const read=a.institution?'indicator:read':'indicator:geographic:read';
-   const grants=a.entitlements.filter(e=>e.sensitivity==='INTERNAL'&&[read,'import:read',...(process.env.KEIC_SYNTHETIC_QA==='true'&&a.organisation.code==='DEMO-MOE'?['qa:read']:[]),...(a.institution?['risk:rule:read','risk:case:read','intervention:read']:[]),...(process.env.KEIC_SYNTHETIC_REPORTS==='true'?['report:read']:[]),...adminPermissions].some(p=>can(a,e.domain,e.purpose,p))).map(e=>({domain:e.domain,purpose:e.purpose,permissions:permissions(a).filter(p=>!['report:read','report:draft','report:approve','report:publish'].includes(p)||process.env.KEIC_SYNTHETIC_REPORTS==='true').filter(p=>!p.startsWith('qa:')||process.env.KEIC_SYNTHETIC_QA==='true'&&a.organisation.code==='DEMO-MOE')}));
+   const grants=a.entitlements.filter(e=>e.sensitivity==='INTERNAL'&&[read,'import:read',...(process.env.KEIC_SYNTHETIC_QA==='true'&&a.organisation.code==='DEMO-MOE'?['qa:read']:[]),...(a.institution?['risk:rule:read','risk:case:read','intervention:read']:[]),...(process.env.KEIC_SYNTHETIC_REPORTS==='true'?['report:read']:[]),...(process.env.KEIC_SYNTHETIC_FORECAST==='true'?['forecast:read']:[]),...adminPermissions].some(p=>can(a,e.domain,e.purpose,p))).map(e=>({domain:e.domain,purpose:e.purpose,permissions:permissions(a).filter(p=>!['report:read','report:draft','report:approve','report:publish'].includes(p)||process.env.KEIC_SYNTHETIC_REPORTS==='true').filter(p=>!p.startsWith('forecast:')||process.env.KEIC_SYNTHETIC_FORECAST==='true').filter(p=>!p.startsWith('qa:')||process.env.KEIC_SYNTHETIC_QA==='true'&&a.organisation.code==='DEMO-MOE')}));
    return grants.length?[{id:a.id,role:a.role.code,roleName:a.role.name,organisation:a.organisation.code,organisationName:a.organisation.name,root,grants,validUntil:a.validUntil}]:[];
   });
   const periods=contexts.length?await tx.academicPeriod.findMany({where:{code:{startsWith:'DEMO-'},startsAt:{lte:new Date()}},select:{id:true,code:true,year:true,term:true,startsAt:true,endsAt:true},orderBy:[{startsAt:'desc'},{id:'asc'}],take:100}):[];
@@ -376,6 +378,14 @@ export class WorkspaceService{
   await tx.auditEvent.create({data:{actor,action:'workspace.section.read',target:root.id,detail:{assignmentId,section,domain:q.domain,purpose:q.purpose}}});
   return {section,root:{id:root.id,code:root.code,name:root.name,tier:root.tier},result,synthetic:true};
  });}
+ async forecast(actor:string,assignmentId:string,q:ForecastRequest){return this.run(actor,async tx=>{
+  if(process.env.KEIC_SYNTHETIC_FORECAST!=='true')throw new ForbiddenException('Synthetic forecasts disabled');
+  const a=(await this.assignments(tx,actor,assignmentId))[0];
+  if(!a||!can(a,q.domain,q.purpose,'forecast:read')||!can(a,q.domain,q.purpose,a.institution?'indicator:read':'indicator:geographic:read'))throw new NotFoundException();
+  const r=await forecastRead(tx,actor,assignmentId,q,periodId=>this.sectionScope(tx,a,{...q,periodId}));
+  await tx.auditEvent.create({data:{actor,action:'workspace.forecast.evaluate',target:q.rootId,detail:{assignmentId,domain:q.domain,purpose:q.purpose,periodId:q.periodId,publicationVersion:q.publicationVersion,measure:q.measure,status:r.status,policyVersion:r.policy.version}}});
+  return r;
+ });}
  private async reportingScope(tx:Prisma.TransactionClient,actor:string,assignmentId:string,q:DataQuery):Promise<ReportingScope>{
   if(process.env.KEIC_SYNTHETIC_REPORTS!=='true')throw new ForbiddenException('Synthetic reporting disabled');
   const a=(await this.assignments(tx,actor,assignmentId))[0];
@@ -493,6 +503,7 @@ export class WorkspaceController{
  @Get(':assignmentId/qa/:visitId') @Header('Cache-Control','no-store') qaDetail(@Req() r:ActorRequest,@Param('assignmentId',ParseUUIDPipe) id:string,@Param('visitId',ParseUUIDPipe) vid:string,@Query() q:DataQuery){return this.service.qaDetail(r.actor,id,vid,q);}
  @Post(':assignmentId/qa') @Header('Cache-Control','no-store') qaCreate(@Req() r:ActorRequest,@Param('assignmentId',ParseUUIDPipe) id:string,@Body() q:QaCreateQuery){return this.service.qaCreate(r.actor,id,q);}
  @Post(':assignmentId/qa/:visitId/actions') @Header('Cache-Control','no-store') qaMutate(@Req() r:ActorRequest,@Param('assignmentId',ParseUUIDPipe) id:string,@Param('visitId',ParseUUIDPipe) vid:string,@Body() q:QaMutationQuery){return this.service.qaMutate(r.actor,id,vid,q);}
+ @Get(':assignmentId/forecast') @Header('Cache-Control','no-store') forecast(@Req() r:ActorRequest,@Param('assignmentId',ParseUUIDPipe) id:string,@Query() q:ForecastRequest){return this.service.forecast(r.actor,id,q);}
  @Get(':assignmentId/reports') @Header('Cache-Control','no-store') savedReports(@Req() r:ActorRequest,@Param('assignmentId',ParseUUIDPipe) id:string,@Query() q:DataQuery){return this.service.savedReports(r.actor,id,q);}
  @Post(':assignmentId/reports') @Header('Cache-Control','no-store') savedReportCreate(@Req() r:ActorRequest,@Param('assignmentId',ParseUUIDPipe) id:string,@Body() q:SavedReportCreate){return this.service.savedReportCreate(r.actor,id,q);}
  @Get(':assignmentId/reports/:reportId') @Header('Cache-Control','no-store') savedReportDetail(@Req() r:ActorRequest,@Param('assignmentId',ParseUUIDPipe) id:string,@Param('reportId',ParseUUIDPipe) rid:string,@Query() q:DataQuery){return this.service.savedReportDetail(r.actor,id,rid,q);}
