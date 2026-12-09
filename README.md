@@ -6,20 +6,22 @@ KEIC is a proposed national basic-education intelligence and decision-support pl
 
 ## Scope and MVP
 
-Pre-primary, primary, junior and senior school, including inclusive education. TVET and tertiary education are excluded. The eight-month constrained pilot (proposed Kikuyu Sub-County, subject to approval) prioritises P0 requirements in PRD v1.1 and retains the 39-module catalogue as a roadmap, not a launch commitment.
+Pre-primary, primary, junior and senior school, including stage-based SNE (Foundation, Intermediate, Prevocational, Vocational) and inclusive education. TVET and tertiary education are excluded. The eight-month constrained pilot (proposed Kikuyu Sub-County, subject to approval) prioritises P0 requirements in PRD v1.1 and retains the 39-module catalogue as a roadmap, not a launch commitment.
 
 Five intelligence domains: workforce, learner participation, learning outcomes, infrastructure, and ICT readiness. Decision cycle: detect → explain → recommend → approve → measure. No autonomous consequential decisions.
 
 ## Architecture
 
-React + TypeScript frontend; NestJS modular monolith; PostgreSQL (Prisma Postgres) with Prisma ORM. Versioned REST/OpenAPI. MapLibre GL renders assignment-scoped geometry; Redis/BullMQ, Python analytics workers and PostGIS remain proposed integrations.
+React + TypeScript frontend; NestJS modular monolith; PostgreSQL (Prisma Postgres) with Prisma ORM. Versioned REST/OpenAPI. MapLibre GL renders assignment-scoped geometry; Apache ECharts supports interactive charts. A private Python/FastAPI service normalizes bounded aggregate spreadsheets; NestJS retains canonical indicator calculations and workflow authority. Redis/BullMQ, specialist Python modelling and PostGIS remain candidate integrations.
 
 Geographic hierarchy: national → region → county → educational sub-county → institution. Education jurisdictions are authoritative only after validation; administrative proxies are labelled. Ministry and TSC authority structures are separate.
 
 ## Repository
 
 - apps/api — NestJS API and Prisma schema
-- apps/web — React/Vite frontend, OIDC sign-in, assignment-scoped dashboard and read-only workspaces
+- apps/web — React/Vite frontend, OIDC sign-in, assignment-scoped dashboards and governed workspaces
+- apps/analytics — private Python/FastAPI spreadsheet processing
+- compose.synthetic.yml — disposable local integration stack
 - docs — requirements traceability and architecture decisions
 
 ## Local synthetic development
@@ -64,4 +66,7 @@ Default-deny geographic and domain access; verified identity; explicit effective
 
 ## Status
 
-E12 React foundation and scoped analytical/read-only workspaces implemented for synthetic development. Workflow write screens, real IdP provisioning, approved boundary data, production tenant isolation, permanent migrations, and P0 acceptance remain outstanding. See docs/development-progress.md.
+E13 A–H implemented in synthetic development; E14 begins with education classification, stakeholder file intake, reporting profiles and isolated local deployment. Actual IdP provisioning, approved agency contracts and boundaries, production tenant isolation, permanent migrations and formal P0/P1 acceptance remain outstanding. See docs/architecture/e14-pilot.md and docs/development-progress.md.
+
+## E14 local integration stack
+See [controlled pilot architecture](docs/architecture/e14-pilot.md) and [stakeholder intake](docs/api/e14-intake.md). Local synthetic Compose only; no live data, operational database or external deployment. For standalone file intake configure the private FastAPI service as described in apps/analytics/README.md.

@@ -5,7 +5,7 @@ const {readFileSync,writeFileSync,mkdirSync}=require('node:fs');
 const path=require('node:path');
 const {PrismaClient}=require('@prisma/client');
 (async()=>{
- if(process.env.KEIC_DISPOSABLE_DB!=='YES')throw Error('Explicit disposable database opt-in required');
+ if(process.env.NODE_ENV==='production'||process.env.KEIC_DISPOSABLE_DB!=='YES')throw Error('Explicit disposable database opt-in required');
  const db=new PrismaClient();
  try {
  const rows=await db.$queryRaw`SELECT tablename FROM pg_tables WHERE schemaname=current_schema()`;

@@ -12,6 +12,6 @@ export class IdentityController {
  @Get('entitlements') async entitlements(@Req() req:ActorRequest){
   const now=new Date();
   const rows=await this.db.roleAssignment.findMany({where:{principalId:req.actor,revokedAt:null,validFrom:{lte:now},OR:[{validUntil:null},{validUntil:{gt:now}}]},include:{role:{include:{permissions:{include:{permission:true}}}},organisation:true,entitlements:true,receivedDelegations:true}});
-  return rows.filter(r=>r.role.organisationId===r.organisationId&&!r.receivedDelegations.length).map(r=>({id:r.id,role:r.role.code,organisation:r.organisation.code,jurisdictionId:r.jurisdictionId,institutionId:r.institutionId,authorityScheme:r.authorityScheme,validUntil:r.validUntil,permissions:r.role.permissions.map(p=>p.permission.code),entitlements:r.entitlements.filter(e=>r.organisation.code!=='TSC'||e.domain==='WORKFORCE')}));
+  return rows.filter(r=>r.role.organisationId===r.organisationId&&!r.receivedDelegations.length).map(r=>({id:r.id,role:r.role.code,organisation:r.organisation.code,jurisdictionId:r.jurisdictionId,institutionId:r.institutionId,authorityScheme:r.authorityScheme,validUntil:r.validUntil,permissions:r.role.permissions.map(p=>p.permission.code),entitlements:r.entitlements.filter(e=>!['TSC','DEMO-TSC'].includes(r.organisation.code)||e.domain==='WORKFORCE')}));
  }
 }

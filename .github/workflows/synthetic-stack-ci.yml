@@ -1,0 +1,32 @@
+name: Synthetic stack CI
+on:
+  push:
+    paths:
+      - 'compose.synthetic.yml'
+      - 'apps/api/**'
+      - 'apps/analytics/**'
+      - 'apps/web/**'
+      - '.github/workflows/synthetic-stack-ci.yml'
+  pull_request:
+permissions:
+  contents: read
+jobs:
+  smoke:
+    runs-on: ubuntu-latest
+    timeout-minutes: 20
+    steps:
+      - uses: actions/checkout@v4
+      - name: Generate disposable credentials
+        run: |
+          echo "KEIC_DB_PASSWORD=$(openssl rand -hex 24)" >> "$GITHUB_ENV"
+          echo "KEIC_ANALYTICS_TOKEN=$(openssl rand -hex 32)" >> "$GITHUB_ENV"
+      - run: docker compose -f compose.synthetic.yml config --quiet
+      - run: docker compose -f compose.synthetic.yml up -d --build --wait --wait-timeout 180
+      - name: Verify proxy and unauthenticated denial
+        run: |
+          curl --fail --silent http://127.0.0.1:8080/api/v1/health/ready
+          curl --fail --silent http://127.0.0.1:8080/ >/dev/null
+          test "$(curl --silent -o /dev/null -w '%{http_code}' http://127.0.0.1:8080/api/v1/workspace/contexts)" = 401
+      - name: Remove disposable CI stack
+        if: always()
+        run: docker compose -f compose.synthetic.yml down -v --remove-orphans

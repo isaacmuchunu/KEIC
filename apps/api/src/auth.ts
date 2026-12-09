@@ -45,7 +45,7 @@ export class AccessService {
    if(a.role.organisationId!==a.organisationId)continue;
    // Delegation is deliberately disabled until scope-subset and revocation logic is implemented.
    if(a.receivedDelegations.length)continue;
-   if(a.organisation.code==='TSC'&&domain!==Domain.WORKFORCE)continue;
+   if(['TSC','DEMO-TSC'].includes(a.organisation.code)&&domain!==Domain.WORKFORCE)continue;
    if(a.institutionId&&!a.jurisdictionId){institutions.add(a.institutionId);continue;}
    if(!a.jurisdictionId||a.institutionId)continue;
    const ids=await this.descendants(a.jurisdictionId,a.authorityScheme,now,db);

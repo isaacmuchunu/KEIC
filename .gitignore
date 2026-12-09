@@ -159,3 +159,8 @@ vite.config.ts.timestamp-*
 # Frontend browser test output
 playwright-report/
 test-results/
+
+# Python build and local environments
+__pycache__/
+*.pyc
+.venv/
