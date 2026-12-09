@@ -5,7 +5,7 @@ import {Prisma} from '@prisma/client';
 import {kindDomain,Kind,canonical} from './domain/import-validation';
 import {parseBatchCsv} from './domain/csv';
 import type {DataScope} from './workspace-data';
-export const templates=['ENVELOPE',...Object.keys(kindDomain)] as string[];
+export const templates=['ENVELOPE',...Object.keys(kindDomain),'SCHOOL_MASTER'] as string[];
 export class SpreadsheetBatch{
  @IsUUID() sourceId:string;
  @IsUUID() contractId:string;
@@ -15,7 +15,7 @@ export class SpreadsheetBatch{
  @IsString() @Length(4,240000) @Matches(/^[A-Za-z0-9+/]+={0,2}$/) contentBase64:string;
 }
 export interface UploadProvenance{sha256:string;format:'CSV'|'XLSX';template:string;parserVersion:string}
-type ParsedRow={institutionId?:string;institutionCode?:string;periodId?:string;kind:Kind;observedAt:string;payload:Record<string,unknown>};
+type ParsedRow={institutionId?:string;institutionCode?:string;periodId?:string;kind:Kind|'SCHOOL_MASTER';observedAt:string;payload:Record<string,unknown>};
 export interface ParsedUpload{rows:ParsedRow[];provenance:UploadProvenance}
 export async function parseSpreadsheet(d:SpreadsheetBatch):Promise<ParsedUpload>{
  const raw=Buffer.from(d.contentBase64,'base64');
@@ -37,7 +37,7 @@ export async function resolveSpreadsheetRows(tx:Prisma.TransactionClient,s:DataS
  const identifiers=identifierScheme?await tx.institutionIdentifier.findMany({where:{source:identifierScheme,externalCode:{in:[...new Set(p.rows.map(r=>r.institutionCode).filter((c):c is string=>typeof c==='string'))]}},take:20001}):[];
  if(identifiers.length>20000)throw new ServiceUnavailableException('Identifier limit');
  const records=p.rows.map(r=>{
-  if(!r||typeof r!=='object'||!Object.hasOwn(kindDomain,r.kind)||kindDomain[r.kind]!==s.domain||!r.payload||typeof r.payload!=='object'||Array.isArray(r.payload)||typeof r.observedAt!=='string')throw new BadRequestException('Invalid parsed row');
+  if(!r||typeof r!=='object'||r.kind==='SCHOOL_MASTER'||!Object.hasOwn(kindDomain,r.kind)||kindDomain[r.kind]!==s.domain||!r.payload||typeof r.payload!=='object'||Array.isArray(r.payload)||typeof r.observedAt!=='string')throw new BadRequestException('Invalid parsed row');
   if(p.provenance.template!=='ENVELOPE'&&r.kind!==p.provenance.template)throw new BadRequestException('Unexpected template');
   let institutionId=r.institutionId,periodId=r.periodId;
   if(p.provenance.template!=='ENVELOPE'){

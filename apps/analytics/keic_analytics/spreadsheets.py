@@ -34,6 +34,8 @@ STAMP = re.compile(r"^\d{4}-\d{2}-\d{2}T\d{2}:\d{2}:\d{2}(?:\.\d{1,3})?Z$")
 def header(template):
     if template == "ENVELOPE":
         return ENVELOPE
+    if template == "SCHOOL_MASTER":
+        return ('institutionCode','observedAt','institutionName','educationSubCountyCode','levels')
     if template not in FIELDS:
         raise ValueError("UNKNOWN_TEMPLATE")
     return ("institutionCode", "observedAt", *FIELDS[template])
@@ -130,7 +132,17 @@ def parse_upload(encoded, file_format, template):
         raise ValueError("HEADER_MISMATCH")
     result = []
     for row in rows[1:]:
-        if template == "ENVELOPE":
+        if template == "SCHOOL_MASTER":
+            code, observed_at, name, subcounty, raw_levels = row
+            if any(not re.fullmatch(r"[A-Za-z0-9][A-Za-z0-9_.-]{0,99}", v) for v in (code, subcounty)):
+                raise ValueError("INVALID_REGISTRY_CODE")
+            levels = raw_levels.split("|")
+            if not levels or len(levels) != len(set(levels)) or any(l not in ("PRE_PRIMARY","PRIMARY","JUNIOR","SENIOR","SNE") for l in levels):
+                raise ValueError("INVALID_LEVEL_SET")
+            if not name or name != name.strip() or len(name) > 120 or name[0] in "=+@-" or any(ord(c)<32 for c in name):
+                raise ValueError("INVALID_SCHOOL_NAME")
+            record = {"institutionCode":code,"kind":template,"observedAt":observed_at,"payload":{"institutionName":name,"educationSubCountyCode":subcounty,"levels":levels}}
+        elif template == "ENVELOPE":
             institution_id, period_id, kind, observed_at, raw = row
             payload = json.loads(raw)
             if kind not in FIELDS or not isinstance(payload, dict) or set(payload) - set(FIELDS[kind]):

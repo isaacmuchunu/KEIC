@@ -35,3 +35,13 @@ class SpreadsheetTests(unittest.TestCase):
             parse_upload(csv_bytes([HEADERS,ROW[:-1]+[-1]]),"CSV","ENROLMENT")
         with self.assertRaises(ValueError):
             parse_upload(csv_bytes([HEADERS]+[ROW]*501),"CSV","ENROLMENT")
+
+    def test_school_master(self):
+        from lib.synthetic.school_master import HEADERS as H, ROW as R
+        for fmt, encoder in [("CSV",csv_bytes),("XLSX",xlsx_bytes)]:
+            result = parse_upload(encoder([H,R]),fmt,"SCHOOL_MASTER")
+            self.assertEqual(result["rows"][0]["payload"]["levels"],["PRIMARY","JUNIOR"])
+        with self.assertRaises(ValueError):
+            parse_upload(csv_bytes([H,R[:-1]+["PRIMARY|PRIMARY"]]),"CSV","SCHOOL_MASTER")
+        with self.assertRaises(ValueError):
+            parse_upload(csv_bytes([H,R[:-1]+["TVET"]]),"CSV","SCHOOL_MASTER")

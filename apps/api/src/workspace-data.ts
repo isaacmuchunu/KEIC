@@ -1,5 +1,6 @@
 import {Prisma,Domain} from '@prisma/client';
 import {NotFoundException,ServiceUnavailableException} from '@nestjs/common';
+import {masterContract} from './workspace-school-master';
 import {PublicationRow} from './domain/publication';
 export interface DataScope{actor:string;assignmentId:string;organisationCode?:string;direct?:boolean;schools:string[];periodId:string;domain:Domain;purpose:string;can:(p:string)=>boolean}
 export function sourceFilter(s:DataScope){return {code:{startsWith:'DEMO-'},sensitivity:'INTERNAL' as const,domains:{has:s.domain},allowedPurposes:{has:s.purpose}};}
@@ -22,7 +23,7 @@ export async function dataRegister(tx:Prisma.TransactionClient,s:DataScope){
  // Bounded candidate scan; never expose metadata for batches spanning other schools or periods.
  const candidates=await tx.importBatch.findMany({where:{synthetic:true,domain:s.domain,purpose:s.purpose,source:sourceFilter(s)},select:{id:true,state:true,createdAt:true,submittedBy:true,source:{select:{code:true,name:true}},records:{select:{payload:true},take:501}},take:501,orderBy:[{createdAt:'desc'},{id:'asc'}]});
  const allowed=candidates.filter(b=>rowsAllowed(s,b.records.map(r=>r.payload)));
- return {sources:sources.map(x=>({...x,canSubmit:sourceSubmitAllowed(s,x),contracts:x.contracts.map(c=>({id:c.id,version:c.version,kinds:(c.schema as {kinds?:string[]})?.kinds??[]}))})),institutions,items:allowed.slice(0,100).map(b=>({id:b.id,state:b.state,createdAt:b.createdAt,source:b.source,rows:b.records.length,submittedByMe:b.submittedBy===s.actor})),canCreate:s.can('import:create'),truncated:candidates.length>500||allowed.length>100,synthetic:true};
+ return {sources:sources.map(x=>({...x,canSubmit:sourceSubmitAllowed(s,x),contracts:x.contracts.map(c=>({id:c.id,version:c.version,kinds:(c.schema as {kinds?:string[]})?.kinds??[],schoolMaster:masterContract(c.schema)&&x.code==='DEMO-KEMIS'&&x.enabled&&s.direct===false&&s.organisationCode==='DEMO-MOE'&&s.can('admin:registry')&&s.can('registry:read')&&sourceSubmitAllowed(s,x)}))})),institutions,items:allowed.slice(0,100).map(b=>({id:b.id,state:b.state,createdAt:b.createdAt,source:b.source,rows:b.records.length,submittedByMe:b.submittedBy===s.actor})),canCreate:s.can('import:create'),truncated:candidates.length>500||allowed.length>100,synthetic:true};
 }
 export async function batchDetail(tx:Prisma.TransactionClient,s:DataScope,id:string){
  const b=await scopedBatch(tx,s,id),own=b.submittedBy===s.actor;

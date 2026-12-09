@@ -7,6 +7,7 @@ import {AuthGuard,ActorRequest} from './auth';
 import {IngestionService,CsvBatch} from './ingestion';
 import {PublicationService,CorrectionDto} from './publication';
 import {AccessService} from './auth';
+import {masterContract,previewSchoolMaster} from './workspace-school-master';
 import {SpreadsheetBatch,parseSpreadsheet,resolveSpreadsheetRows} from './spreadsheet-intake';
 import {parseBatchCsv} from './domain/csv';
 import {dataRegister,batchDetail,scopedBatch,correctionOriginal,rowsAllowed,sourceFilter,sourceSubmitAllowed,type DataScope} from './workspace-data';
@@ -277,6 +278,7 @@ export class WorkspaceService{
   return new IngestionService(this.db,new AccessService(this.db)).create(actor,{sourceId:q.sourceId,contractId:q.contractId,domain:q.domain,purpose:q.purpose,idempotencyKey:q.idempotencyKey,rows},tx,undefined,assignmentId);
  });}
  async dataFile(actor:string,assignmentId:string,q:DataFile){
+  if(q.template==='SCHOOL_MASTER')throw new BadRequestException('Use school master preview');
   // Check authority before sending bytes to the private parser, then recheck in the write transaction.
   const authorize=async(tx:Prisma.TransactionClient)=>{const s=await this.dataScope(tx,actor,assignmentId,q),source=await tx.dataSource.findFirst({where:{id:q.sourceId,enabled:true,...sourceFilter(s)}});if(!source||!sourceSubmitAllowed(s,source))throw new NotFoundException();const now=new Date(),contract=await tx.sourceContract.findFirst({where:{id:q.contractId,sourceId:source.id,approvedBy:{not:null},validFrom:{lte:now},OR:[{validUntil:null},{validUntil:{gt:now}}]}});if(!contract)throw new NotFoundException();return {s,source};};
   await this.run(actor,authorize);
@@ -286,6 +288,23 @@ export class WorkspaceService{
    if(!rowsAllowed(s,rows))throw new NotFoundException();
    return new IngestionService(this.db,new AccessService(this.db)).create(actor,{sourceId:q.sourceId,contractId:q.contractId,domain:q.domain,purpose:q.purpose,idempotencyKey:q.idempotencyKey,rows},tx,parsed.provenance,assignmentId);
   });
+ }
+ async schoolMasterPreview(actor:string,assignmentId:string,q:DataFile){
+  if(q.template!=='SCHOOL_MASTER'||q.domain!=='LEARNERS')throw new BadRequestException('School master template requires LEARNERS');
+  const authorize=async(tx:Prisma.TransactionClient)=>{
+   const s=await this.dataScope(tx,actor,assignmentId,q),a=(await this.assignments(tx,actor,assignmentId))[0];
+   if(!a?.jurisdictionId||s.direct||s.organisationCode!=='DEMO-MOE'||!s.can('admin:registry')||!s.can('registry:read'))throw new NotFoundException();
+   const source=await tx.dataSource.findFirst({where:{...sourceFilter(s),id:q.sourceId,code:'DEMO-KEMIS',enabled:true,identifierScheme:'KEMIS'}});
+   // sourceFilter is constrained further by exact source code.
+   if(!source||source.code!=='DEMO-KEMIS'||!sourceSubmitAllowed(s,source))throw new NotFoundException();
+   const now=new Date(),contract=await tx.sourceContract.findFirst({where:{id:q.contractId,sourceId:source.id,approvedBy:{not:null},validFrom:{lte:now},OR:[{validUntil:null},{validUntil:{gt:now}}]}});
+   if(!contract||!masterContract(contract.schema))throw new NotFoundException();
+   const jurisdictions=await new AccessService(this.db).descendants(q.rootId,a.authorityScheme,now,tx);
+   if(jurisdictions.length>5000)throw new ServiceUnavailableException('Jurisdiction limit');
+   return {schools:s.schools,jurisdictions,periodId:q.periodId,actor,assignmentId,rootId:q.rootId,purpose:q.purpose};
+  };
+  await this.run(actor,authorize);const parsed=await parseSpreadsheet(q);
+  return this.dataWrite(actor,async tx=>previewSchoolMaster(tx,await authorize(tx),parsed));
  }
  async dataAction(actor:string,assignmentId:string,id:string,q:DataAction){return this.dataWrite(actor,async tx=>{
   const s=await this.dataScope(tx,actor,assignmentId,q),b=await scopedBatch(tx,s,id);
@@ -561,6 +580,7 @@ export class WorkspaceController{
  @Post(':assignmentId/interventions/:interventionId/outcomes') @Header('Cache-Control','no-store') outcomeVerify(@Req() r:ActorRequest,@Param('assignmentId',ParseUUIDPipe) id:string,@Param('interventionId',ParseUUIDPipe) iid:string,@Body() q:OutcomeVerify){return this.service.outcomeVerify(r.actor,id,iid,q);}
  @Post(':assignmentId/interventions/:interventionId/outcome-actions') @Header('Cache-Control','no-store') outcomeCorrect(@Req() r:ActorRequest,@Param('assignmentId',ParseUUIDPipe) id:string,@Param('interventionId',ParseUUIDPipe) iid:string,@Body() q:OutcomeCorrect){return this.service.outcomeCorrect(r.actor,id,iid,q);}
  @Get(':assignmentId/data') @Header('Cache-Control','no-store') dataRegister(@Req() r:ActorRequest,@Param('assignmentId',ParseUUIDPipe) id:string,@Query() q:DataQuery){return this.service.dataRegister(r.actor,id,q);}
+ @Post(':assignmentId/data/school-master/preview') @Header('Cache-Control','no-store') schoolMasterPreview(@Req() r:ActorRequest,@Param('assignmentId',ParseUUIDPipe) id:string,@Body() q:DataFile){return this.service.schoolMasterPreview(r.actor,id,q);}
  @Post(':assignmentId/data/file') @Header('Cache-Control','no-store') dataFile(@Req() r:ActorRequest,@Param('assignmentId',ParseUUIDPipe) id:string,@Body() q:DataFile){return this.service.dataFile(r.actor,id,q);}
  @Post(':assignmentId/data') @Header('Cache-Control','no-store') dataCreate(@Req() r:ActorRequest,@Param('assignmentId',ParseUUIDPipe) id:string,@Body() q:DataCsv){return this.service.dataCreate(r.actor,id,q);}
  @Get(':assignmentId/data/:batchId') @Header('Cache-Control','no-store') dataDetail(@Req() r:ActorRequest,@Param('assignmentId',ParseUUIDPipe) id:string,@Param('batchId',ParseUUIDPipe) bid:string,@Query() q:DataQuery){return this.service.dataDetail(r.actor,id,bid,q);}
