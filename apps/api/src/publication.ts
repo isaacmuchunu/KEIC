@@ -151,6 +151,10 @@ export class PublicationService {
    case 'COMPETENCY':return {competency:{create:p as unknown as Prisma.CompetencyFactUncheckedCreateWithoutFactInput}};
    case 'FACILITY':return {facility:{create:p as unknown as Prisma.FacilityFactUncheckedCreateWithoutFactInput}};
    case 'ICT_ASSET':return {ict:{create:p as unknown as Prisma.ICTAssetFactUncheckedCreateWithoutFactInput}};
+   case 'INCLUSION':return {inclusion:{create:p as unknown as Prisma.InclusionFactUncheckedCreateWithoutFactInput}};
+   case 'INCLUSION_ACCESS':return {inclusionAccess:{create:p as unknown as Prisma.InclusionAccessFactUncheckedCreateWithoutFactInput}};
+   case 'INCLUSION_DEVICE':return {inclusionDevice:{create:p as unknown as Prisma.InclusionDeviceFactUncheckedCreateWithoutFactInput}};
+   case 'INCLUSION_STAFF':return {inclusionStaff:{create:p as unknown as Prisma.InclusionStaffFactUncheckedCreateWithoutFactInput}};
    case 'PATHWAY':return {pathway:{create:p as unknown as Prisma.PathwayFactUncheckedCreateWithoutFactInput}};
    case 'CONNECTIVITY':return {connectivity:{create:p as unknown as Prisma.ConnectivityFactUncheckedCreateWithoutFactInput}};
   }

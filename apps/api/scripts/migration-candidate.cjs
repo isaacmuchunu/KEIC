@@ -18,10 +18,12 @@ function migrationCandidate(){
  const sql=r.stdout+'\n'+manifest.constraintOrder.map(n=>readFileSync(path.join(base,'constraints',n+'.sql'),'utf8')).join('\n');
  if(hash(sql)!==manifest.candidateSha256)throw Error('Baseline migration digest mismatch');
  const extension=path.join('prisma','baseline','20261209000000_pathways');
- const expected=readFileSync(schema,'utf8').replace('  connectivity ConnectivityFact?','  connectivity ConnectivityFact?\n  pathway PathwayFact?').replace(/(model SeniorPathwayReference \{[\s\S]*?)(  @@unique)/,'$1  combinations SeniorCombinationReference[]\n$2')+readFileSync(path.join(extension,'schema-addition.prisma'),'utf8');
- if(expected!==readFileSync(path.join('prisma','schema.prisma'),'utf8'))throw Error('Untracked schema drift after E17 extension');
+ const e17=readFileSync(schema,'utf8').replace('  connectivity ConnectivityFact?','  connectivity ConnectivityFact?\n  pathway PathwayFact?').replace(/(model SeniorPathwayReference \{[\s\S]*?)(  @@unique)/,'$1  combinations SeniorCombinationReference[]\n$2')+readFileSync(path.join(extension,'schema-addition.prisma'),'utf8');
+ const inclusion=path.join('prisma','baseline','20261209010000_inclusion');
+ const expected=e17.replace('  pathway PathwayFact?',"  pathway PathwayFact?\n  inclusion InclusionFact?\n  inclusionAccess InclusionAccessFact?\n  inclusionDevice InclusionDeviceFact?\n  inclusionStaff InclusionStaffFact?")+readFileSync(path.join(inclusion,'schema-addition.prisma'),'utf8');
+ if(expected!==readFileSync(path.join('prisma','schema.prisma'),'utf8'))throw Error('Untracked schema drift after E18 extension');
  const nextSql=readFileSync(path.join(extension,'migration.sql'),'utf8');
- return {id:manifest.id,sql,sha256:manifest.candidateSha256,subsequent:[{id:'20261209000000_pathways',sql:nextSql,sha256:hash(nextSql)}]};
+ return {id:manifest.id,sql,sha256:manifest.candidateSha256,subsequent:[{id:'20261209000000_pathways',sql:nextSql,sha256:hash(nextSql)},{id:'20261209010000_inclusion',sql:readFileSync(path.join(inclusion,'migration.sql'),'utf8'),sha256:hash(readFileSync(path.join(inclusion,'migration.sql')))}]};
 }
 function writeCandidate(candidate){
  const root=path.join('prisma','migrations'),dir=path.join(root,candidate.id),target=path.join(dir,'migration.sql'),lock=path.join(root,'migration_lock.toml');
