@@ -27,7 +27,8 @@ BEGIN
  IF jsonb_typeof(c)<>'object' OR NOT COALESCE(c->>'aud'='keic-pooled-v1' AND c->>'db'=current_database() AND c->>'pid'=pg_backend_pid()::text AND c->>'tx'=pg_current_xact_id()::text
   AND (c->>'iat')::bigint<=now_epoch AND (c->>'iat')::bigint>=now_epoch-30 AND (c->>'exp')::bigint>now_epoch AND (c->>'exp')::bigint<=(c->>'iat')::bigint+30,false)
  THEN RAISE EXCEPTION 'Command not authorised' USING ERRCODE='42501'; END IF;
- actor:=c->>'actor'; action:=c->>'op'; args:=c->'args';
+ SELECT id INTO actor FROM public."Principal" WHERE issuer=c->>'issuer' AND subject=c->>'subject' AND active;
+ action:=c->>'op'; args:=c->'args';
  IF actor IS NULL OR NOT EXISTS(SELECT 1 FROM public."Principal" p WHERE p.id=actor AND p.active) OR jsonb_typeof(args) IS DISTINCT FROM 'object' THEN
   RAISE EXCEPTION 'Command not authorised' USING ERRCODE='42501';
  END IF;
@@ -35,6 +36,16 @@ BEGIN
  CASE action
  WHEN 'resource.read' THEN
   result:=keic_reporting.resource_for_actor(actor,args->>'assignmentId',args->>'schoolId',args->>'periodId',(args->>'publicationVersion')::integer,args->>'domain',args->>'purpose',args->>'metric',(args->>'definitionVersion')::integer,args->>'dimensions');
+ WHEN 'identity.me' THEN
+  result:=jsonb_build_object('id',actor,'active',true);
+ WHEN 'identity.assignments' THEN
+  SELECT coalesce(jsonb_agg(to_jsonb(a) ORDER BY a.id),'[]'::jsonb) INTO result FROM (
+   SELECT r.id,r."organisationId",r."roleId",r."institutionId",r."jurisdictionId",r."validUntil",r."authorityScheme"
+   FROM public."RoleAssignment" r JOIN public."AccessRole" ar ON ar.id=r."roleId" AND ar."organisationId"=r."organisationId"
+   WHERE r."principalId"=actor AND r."revokedAt" IS NULL AND r."validFrom"<=statement_timestamp() AND (r."validUntil" IS NULL OR r."validUntil">statement_timestamp())
+    AND NOT EXISTS(SELECT 1 FROM public."Delegation" d WHERE d."toAssignmentId"=r.id)
+   ORDER BY r.id LIMIT 100
+  ) a;
  WHEN 'notifications.list' THEN
   SELECT coalesce(jsonb_agg(to_jsonb(n) ORDER BY n."createdAt" DESC,n.id),'[]'::jsonb) INTO result FROM
    (SELECT id,"templateCode",state::text,"createdAt","deliveredAt","readAt" FROM public."NotificationRecord" WHERE "recipientId"=actor AND channel='IN_APP' ORDER BY "createdAt" DESC,id LIMIT 100) n;
@@ -64,8 +75,8 @@ const statements=[
  'REVOKE ALL ON keic_private.pool_signing_key FROM PUBLIC',
  'GRANT USAGE ON SCHEMA public,keic_private,keic_reporting TO '+executor,
  'GRANT SELECT ON keic_private.pool_signing_key TO '+executor,
- 'GRANT SELECT (id,active) ON public."Principal" TO '+executor,
- 'GRANT SELECT ON public."ImportBatch",public."NotificationRecord" TO '+executor,
+ 'GRANT SELECT (id,active,issuer,subject) ON public."Principal" TO '+executor,
+ 'GRANT SELECT ON public."ImportBatch",public."NotificationRecord",public."RoleAssignment",public."AccessRole",public."Delegation" TO '+executor,
  'GRANT UPDATE ("readAt") ON public."NotificationRecord" TO '+executor,
  'GRANT INSERT ON public."AuditEvent" TO '+executor,
  'CREATE POLICY keic_pool_intake_read ON public."ImportBatch" FOR SELECT TO '+executor+' USING (synthetic)',

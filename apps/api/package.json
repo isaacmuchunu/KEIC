@@ -19,7 +19,8 @@
     "worker:risk": "node dist/worker/main.js --risk",
     "worker:risk:once": "node dist/worker/main.js --risk --once",
     "db:baseline": "node scripts/migration-candidate.cjs",
-    "ops:check": "node scripts/operational-check.cjs"
+    "ops:check": "node scripts/operational-check.cjs",
+    "start:isolated": "node dist/isolated-main.js"
   },
   "dependencies": {
     "@nestjs/common": "^10.4.0",
