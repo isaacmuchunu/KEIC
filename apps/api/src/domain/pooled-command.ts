@@ -1,6 +1,6 @@
 import {createHmac,randomUUID} from 'node:crypto';
 import {Prisma,PrismaClient} from '@prisma/client';
-export type PoolOperation='identity.me'|'identity.assignments'|'resource.read'|'notifications.list'|'notifications.ack'|'intake.own_status';
+export type PoolOperation='qa.register'|'report.register'|'scenario.register'|'model.register'|'registry.register'|'registry.restrict'|'identity.me'|'identity.assignments'|'resource.read'|'notifications.list'|'notifications.ack'|'intake.own_status';
 export type CommandArgs=Record<string,string|number>;
 export type Challenge={db:string;pid:string;tx:string};
 export type VerifiedIdentity={issuer:string;subject:string;expiresAt:number};

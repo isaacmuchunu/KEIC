@@ -1,0 +1,17 @@
+{
+  "namespace": "keic-db",
+  "cluster": "keic-primary",
+  "recoveryNamespace": "keic-recovery",
+  "recoveryCluster": "keic-recovery",
+  "storageClass": "APPROVED_ENCRYPTED_ZONE_AWARE_STORAGE",
+  "postgresImage": "ghcr.io/cloudnative-pg/postgresql:16@sha256:REPLACE_WITH_REVIEWED_DIGEST",
+  "backupPath": "s3://APPROVED_OFFSITE_BUCKET/keic-primary",
+  "backupEndpoint": "https://APPROVED_OFFSITE_ENDPOINT",
+  "backupSecret": "keic-backup-writer",
+  "recoverySecret": "keic-backup-reader",
+  "migrationSecret": "keic-migrator-bootstrap",
+  "sizeGi": 200,
+  "walGi": 50,
+  "retentionDays": 35,
+  "approved": false
+}

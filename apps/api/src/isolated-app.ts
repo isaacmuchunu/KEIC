@@ -13,6 +13,10 @@ export function parsePoolCommand(body:unknown):{op:PoolOperation;args:CommandArg
  const a=body.args,keys=Object.keys(a);
  if(['identity.me','identity.assignments','notifications.list'].includes(body.op)&&keys.length===0)return {op:body.op as PoolOperation,args:{}};
  if(['notifications.ack','intake.own_status'].includes(body.op)&&keys.length===1&&uuid(a.id))return {op:body.op as PoolOperation,args:{id:a.id as string}};
+ const scopeKeys=['assignmentId','rootId','periodId','domain','purpose'];
+ const scopeValid=scopeKeys.every(k=>own(a,k))&&[a.assignmentId,a.rootId,a.periodId].every(uuid)&&bounded(a.domain,40)&&a.purpose==='DEMO';
+ if(['qa.register','report.register','scenario.register','model.register','registry.register'].includes(body.op)&&keys.length===scopeKeys.length&&scopeValid)return {op:body.op as PoolOperation,args:Object.fromEntries(scopeKeys.map(k=>[k,a[k]])) as CommandArgs};
+ if(body.op==='registry.restrict'&&keys.length===10&&scopeValid&&uuid(a.id)&&['reject','suspend','retire'].includes(String(a.decision))&&typeof a.expectedRevision==='number'&&Number.isInteger(a.expectedRevision)&&a.expectedRevision>=0&&a.expectedRevision<=2&&typeof a.cardDigest==='string'&&/^[a-f0-9]{64}$/.test(a.cardDigest)&&typeof a.rationale==='string'&&a.rationale.trim().length>=5&&a.rationale.length<=500)return {op:'registry.restrict',args:a as CommandArgs};
  if(body.op==='resource.read'){
   const required=['assignmentId','schoolId','periodId','publicationVersion','domain','purpose','metric','definitionVersion','dimensions'];
   if(keys.length===required.length&&required.every(k=>own(a,k))&&[a.assignmentId,a.schoolId,a.periodId].every(uuid)&&version(a.publicationVersion)&&version(a.definitionVersion)&&['WORKFORCE','INFRASTRUCTURE','ICT'].includes(String(a.domain))&&bounded(a.purpose,80)&&bounded(a.metric,80)&&bounded(a.dimensions,4096))

@@ -40,6 +40,25 @@ test('one pooled login: authenticated transaction envelope, no base privileges, 
   assert.equal((await run(f.author,'identity.me')).id,f.author.id);
   assert.ok((await run(f.author,'identity.assignments')).some(a=>a.id===f.assignment.id));
   assert.ok(!(await run(f.reviewer,'identity.assignments')).some(a=>a.id===f.assignment.id));
+  // Reuse existing independently evaluated synthetic model workflow records.
+  const draft=await db.governedModelVersion.findFirstOrThrow({where:{state:'DRAFT',evaluation:{authorId:f.author.id}},include:{evaluation:true}});
+  const ev=draft.evaluation;
+  const authorGrant=await db.roleAssignment.findFirstOrThrow({where:{principalId:f.author.id,institutionId:ev.rootId,organisationId:ev.organisationId,entitlements:{some:{domain:ev.domain,purpose:ev.purpose,sensitivity:'INTERNAL'}},role:{permissions:{some:{permission:{code:'model:read'}}}}}});
+  const reviewerGrant=await db.roleAssignment.findFirstOrThrow({where:{principalId:f.reviewer.id,institutionId:ev.rootId,organisationId:ev.organisationId,entitlements:{some:{domain:ev.domain,purpose:ev.purpose,sensitivity:'INTERNAL'}},role:{permissions:{some:{permission:{code:'model:review'}}}}}});
+  const scope={assignmentId:authorGrant.id,rootId:ev.rootId,periodId:ev.periodId,domain:ev.domain,purpose:ev.purpose};
+  const reviewerScope={...scope,assignmentId:reviewerGrant.id};
+  const registers=await run(f.author,'registry.register',scope);assert.ok(registers.some(r=>r.id===draft.id));assert.ok(registers.every(r=>!('card' in r)));
+  assert.ok((await run(f.author,'model.register',scope)).some(r=>r.id===ev.id));
+  await assert.rejects(()=>run(f.reviewer,'registry.register',scope),denied);
+  await assert.rejects(()=>run(f.author,'registry.register',{...scope,rootId:f.other.id}),denied);
+  const reject={...reviewerScope,id:draft.id,decision:'reject',expectedRevision:0,cardDigest:draft.cardDigest,rationale:'Independent synthetic rejection'};
+  await assert.rejects(()=>run(f.author,'registry.restrict',{...reject,assignmentId:authorGrant.id}),denied);
+  await assert.rejects(()=>run(f.reviewer,'registry.restrict',{...reject,decision:'approve'}),denied);
+  await assert.rejects(()=>run(f.reviewer,'registry.restrict',{...reject,cardDigest:'0'.repeat(64)}),denied);
+  assert.equal((await run(f.reviewer,'registry.restrict',reject)).state,'REJECTED');
+  assert.equal((await db.governedModelVersion.findUniqueOrThrow({where:{id:draft.id}})).state,'REJECTED');
+  assert.equal(await db.governedModelEvent.count({where:{modelId:draft.id,action:'reject',actorId:f.reviewer.id}}),1);
+  await assert.rejects(()=>run(f.reviewer,'registry.restrict',reject),denied);
   // Actual NestJS HTTP route with locally signed synthetic JWTs and the same restricted pool.
   const {NestFactory}=require('@nestjs/core'),{IsolatedModule,makePoolVerifier}=require('../dist/isolated-app'),{generateKeyPair,SignJWT}=require('jose');
   const {publicKey,privateKey}=await generateKeyPair('RS256');
