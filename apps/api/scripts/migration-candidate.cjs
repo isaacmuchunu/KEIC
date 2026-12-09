@@ -22,10 +22,12 @@ function migrationCandidate(){
  const inclusion=path.join('prisma','baseline','20261209010000_inclusion');
  const e18=e17.replace('  pathway PathwayFact?',"  pathway PathwayFact?\n  inclusion InclusionFact?\n  inclusionAccess InclusionAccessFact?\n  inclusionDevice InclusionDeviceFact?\n  inclusionStaff InclusionStaffFact?")+readFileSync(path.join(inclusion,'schema-addition.prisma'),'utf8');
  const graph=path.join('prisma','baseline','20261209020000_competency_graph');
- const expected=e18.replace('  pathways SeniorPathwayReference[]','  pathways SeniorPathwayReference[]\n  competencyGraphs CompetencyGraphReference[]')+readFileSync(path.join(graph,'schema-addition.prisma'),'utf8');
- if(expected!==readFileSync(path.join('prisma','schema.prisma'),'utf8'))throw Error('Untracked schema drift after E20 extension');
+ const e20=e18.replace('  pathways SeniorPathwayReference[]','  pathways SeniorPathwayReference[]\n  competencyGraphs CompetencyGraphReference[]')+readFileSync(path.join(graph,'schema-addition.prisma'),'utf8');
+ const registry=path.join('prisma','baseline','20261209030000_model_registry');
+ const expected=e20.replace(' monitoring ModelMonitoringCheck[]',' monitoring ModelMonitoringCheck[]\n governedVersion GovernedModelVersion?')+readFileSync(path.join(registry,'schema-addition.prisma'),'utf8');
+ if(expected!==readFileSync(path.join('prisma','schema.prisma'),'utf8'))throw Error('Untracked schema drift after E23 extension');
  const nextSql=readFileSync(path.join(extension,'migration.sql'),'utf8');
- return {id:manifest.id,sql,sha256:manifest.candidateSha256,subsequent:[{id:'20261209000000_pathways',sql:nextSql,sha256:hash(nextSql)},{id:'20261209010000_inclusion',sql:readFileSync(path.join(inclusion,'migration.sql'),'utf8'),sha256:hash(readFileSync(path.join(inclusion,'migration.sql')))},{id:'20261209020000_competency_graph',sql:readFileSync(path.join(graph,'migration.sql'),'utf8'),sha256:hash(readFileSync(path.join(graph,'migration.sql')))}]};
+ return {id:manifest.id,sql,sha256:manifest.candidateSha256,subsequent:[{id:'20261209000000_pathways',sql:nextSql,sha256:hash(nextSql)},{id:'20261209010000_inclusion',sql:readFileSync(path.join(inclusion,'migration.sql'),'utf8'),sha256:hash(readFileSync(path.join(inclusion,'migration.sql')))},{id:'20261209020000_competency_graph',sql:readFileSync(path.join(graph,'migration.sql'),'utf8'),sha256:hash(readFileSync(path.join(graph,'migration.sql')))},{id:'20261209030000_model_registry',sql:readFileSync(path.join(registry,'migration.sql'),'utf8'),sha256:hash(readFileSync(path.join(registry,'migration.sql')))}]};
 }
 function writeCandidate(candidate){
  const root=path.join('prisma','migrations'),dir=path.join(root,candidate.id),target=path.join(dir,'migration.sql'),lock=path.join(root,'migration_lock.toml');
