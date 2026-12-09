@@ -37,7 +37,7 @@ async function snapshot(db){
   for(const name of Object.keys(sa.tables)){stage='compare-table:'+name;assert.deepEqual(sb.tables[name],sa.tables[name]);}
   stage='compare-schema-controls';
   if(sb.controlDigest!==sa.controlDigest){
-   const keyed=rows=>new Map(rows.map(r=>[JSON.stringify([r.kind,r.target,r.name]),digest(r.definition)]));
+   const keyed=rows=>new Map(rows.map(r=>[JSON.stringify([r.kind,r.target,r.name]),r.definition]));
    const left=keyed(sa.controls),right=keyed(sb.controls);
    const differences=[...new Set([...left.keys(),...right.keys()])].filter(k=>left.get(k)!==right.get(k)).map(k=>({control:JSON.parse(k),source:left.get(k)??null,restored:right.get(k)??null}));
    console.error(JSON.stringify({sourceCount:sa.controlCount,restoredCount:sb.controlCount,differences:differences.slice(0,30)}));
