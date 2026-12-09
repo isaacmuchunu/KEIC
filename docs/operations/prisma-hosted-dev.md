@@ -1,0 +1,13 @@
+# Hosted Prisma Postgres development (not production)
+
+Prisma Postgres does not support CREATE ROLE (see https://www.prisma.io/docs/postgres/faq). This profile deliberately uses the provider's shared database identity for synthetic-only development. It cannot enforce independent database service roles. Do not use real school, learner, staff or government data. Keep the production and local isolation modes unchanged. The direct TLS connection is restricted to db.prisma.io:5432/postgres, with sslaccept=strict (Prisma 6 connector). The API listens only on 127.0.0.1. A random setup token binds the initialized database; this is an accidental-target guard, not protection against the shared database credential. The profile checks binding and synthetic inventory before startup/seed/one-shot materialisation.
+
+## Windows PowerShell (from apps/api)
+
+1. Create a new empty Prisma Postgres Development database; revoke any disclosed API/database credential. Do not use an existing application database. Keep the generated URL private.
+2. Copy .env.prisma-hosted.example to .env (back up existing configuration first). Replace DATABASE_URL with the new direct URL, preserving sslmode=require and adding &sslaccept=strict&connection_limit=4. Generate and store KEIC_HOSTED_DEV_TOKEN once using `node -e "console.log(require('node:crypto').randomBytes(32).toString('hex'))"`. Do not regenerate for an initialized database.
+3. `pnpm install`, `pnpm prisma:generate`, `pnpm build`, `pnpm db:verify`, `pnpm db:seed`, `pnpm run start:dev`. db:verify runs reviewed migrate deploy only, refuses nonempty databases, verifies history and writes the binding. It is one-shot; for later restarts skip verification and seed. Failed or partially applied migrations require investigation; never reset a database that contains data. Do not use prisma init, migrate dev, db push or upgrade to Prisma 7 against this schema.
+4. Do NOT run role provisioning or the isolated API against this provider. For synthetic materialisation after an approved synthetic publication use `pnpm worker:once` (one queue item per invocation). Continuous and risk workers are not supported in this profile. File intake needs the private local parser.
+5. From apps/web use `pnpm install` and `pnpm run dev`; open http://127.0.0.1:5173. The OIDC configuration and matching active principal/assignment are required for actual login. Seed is a registry fixture, not a login account or published dataset. For UI-only review use browser-test fixture mode.
+
+CI validates profile and binding logic without connecting to a user's cloud database. Actual provider DDL/TLS/latency compatibility must be confirmed on the dedicated development instance. No real credentials or data are committed.

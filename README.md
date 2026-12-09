@@ -85,3 +85,6 @@ See [database service identity cutover](docs/architecture/production-database-is
 
 ## Pooled identity and physical recovery
 See [isolation and HA engineering](docs/architecture/production-isolation-ha.md). The execute-only pooled interface is limited to reviewed resource, notification and intake-status operations; the production application remains disabled. CI runs a separate-host-process physical replication and named-point recovery rehearsal on one disposable runner.
+
+## Prisma Postgres hosted synthetic development
+See [hosted development setup](docs/operations/prisma-hosted-dev.md). This explicit optional profile uses a freshly initialized Prisma Postgres Development database and the pinned Prisma 6.19 migrations. It is not production isolation; custom role provisioning and the isolated API remain local-only.

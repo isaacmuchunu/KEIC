@@ -4,6 +4,7 @@ const {spawnSync}=require('node:child_process');
 const {PrismaClient}=require('@prisma/client');
 const {migrationCandidate,writeCandidate}=require('./migration-candidate.cjs');
 (async()=>{
+ if(process.env.KEIC_DB_PROFILE==='PRISMA_HOSTED_DEV'){await require('./verify-hosted-dev.cjs').verifyHosted();return;}
  if(process.env.NODE_ENV==='production'||process.env.KEIC_DISPOSABLE_DB!=='YES')throw Error('Explicit disposable database opt-in required');
  const expected=process.env.KEIC_DISPOSABLE_DB_NAME;
  const url=new URL(process.env.DATABASE_URL??'');
