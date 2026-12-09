@@ -15,7 +15,8 @@
     "isolatedModules": true,
     "esModuleInterop": true,
     "types": [
-      "vite/client"
+      "vite/client",
+      "node"
     ],
     "allowJs": true,
     "checkJs": false

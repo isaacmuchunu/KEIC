@@ -42,3 +42,22 @@ test('changing filters removes previous report before slower response arrives',a
 });
 
 test('reselecting current overview preserves the current report',async({page})=>{await mock(page,'county');await page.goto('/test/browser/fixture.html?role=county');await expect(page.getByTestId('scope-map')).toBeVisible();await page.getByRole('button',{name:'County overview',exact:true}).click();await expect(page.getByTestId('scope-map')).toBeVisible();await page.getByRole('button',{name:'Learners',exact:true}).click();await expect(page.getByTestId('scope-map')).toBeVisible();});
+
+test('freshness denial removes previous data without a fixture fallback',async({page})=>{
+ await mock(page,'county');let denied=false;
+ await page.route('**/api/v1/workspace/**/sections/freshness?*',async route=>{
+ const url=new URL(route.request().url());expect(url.pathname).toContain('/workspace/county/sections/freshness');expect(url.searchParams.get('rootId')).toBe('kiambu');
+ await route.fulfill(denied?{status:404,json:{}}:{json:fixtureSection('kiambu','freshness')});
+ });
+ await page.goto('/test/browser/fixture.html?role=county');
+ await page.getByRole('button',{name:'Data freshness',exact:true}).click();
+ await expect(page.getByText('DEMO-ENROLMENT',{exact:true})).toBeVisible();
+ denied=true;await page.getByLabel('Publication',{exact:true}).selectOption('2');
+ await expect(page.getByRole('alert')).toContainText('no longer available');
+ await expect(page.getByText('DEMO-ENROLMENT',{exact:true})).toHaveCount(0);
+});
+test('mobile map and register stay within viewport',async({page})=>{
+ await page.setViewportSize({width:390,height:844});await mock(page,'subcounty');await page.goto('/test/browser/fixture.html?role=subcounty');
+ await expect(page.getByTestId('scope-map')).toBeVisible();await page.getByRole('button',{name:'Open navigation'}).click();await expect(page.getByRole('button',{name:'Sub-county overview',exact:true})).toBeVisible();await page.getByRole('button',{name:'Close menu'}).click();
+ expect(await page.evaluate(()=>document.documentElement.scrollWidth<=innerWidth)).toBeTruthy();
+});
