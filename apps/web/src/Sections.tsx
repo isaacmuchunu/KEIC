@@ -1,5 +1,5 @@
 import {RiskWorkspace} from './features/risk/RiskWorkspace';
-import {InterventionSummary} from './features/interventions/InterventionSummary';
+import {InterventionWorkspace} from './features/interventions/InterventionWorkspace';
 import {FreshnessRegister} from './features/freshness/FreshnessRegister';
 import {ResourceState} from './components/ResourceState';
 import {useScopedResource} from './hooks/useScopedResource';
@@ -29,6 +29,6 @@ export function SectionView({section,context,grant,q,token,onLogout}:{section:Se
  const r=resource.data;
  if(!r)return <ResourceState error={resource.error} onRetry={resource.reload}/>;
  if(section==='priority')return <RiskWorkspace key={key} data={r.result as Priority} assignmentId={context.id} q={query} token={token} onLogout={onLogout} onRefresh={resource.reload}/>;
- if(section==='interventions')return <InterventionSummary data={r.result as Interventions}/>;
+ if(section==='interventions')return <InterventionWorkspace key={key} data={r.result as Interventions} assignmentId={context.id} q={query} token={token} onLogout={onLogout} onRefresh={resource.reload}/>;
  return <FreshnessRegister data={r.result as Freshness}/>;
 }
