@@ -33,7 +33,7 @@ test('TSC receives only workforce navigation and required staffing dimensions',a
  const calls=await mock(page,'tsc');await page.goto('/test/browser/fixture.html?role=tsc');
  await expect(page.getByRole('button',{name:'Learners',exact:true})).toHaveCount(0);
  await expect(page.getByRole('button',{name:'Workforce',exact:true})).toBeVisible();
- await page.getByLabel('StaffCategory *',{exact:true}).fill('ALL');
+ await page.getByLabel('Staff category *',{exact:true}).fill('ALL');
  await expect(page.getByTestId('scope-map')).toHaveAttribute('data-root-id','kiambu');expect(calls.every(c=>c==='kiambu')).toBeTruthy();
 });
 test('changing filters removes previous report before slower response arrives',async({page})=>{
