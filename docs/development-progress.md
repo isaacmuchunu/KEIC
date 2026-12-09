@@ -74,3 +74,6 @@ Outcome verification/rework, data-governance workflow, risk rule lifecycle/inbox
 
 ## E13-A quality assurance
 E12 final browser regression repaired at a35c4fe (both CI passed). Added synthetic QA visit/findings/CAP lifecycle and immutable evidence/history, assignment-bound API and React workspace, independent issuance and verification, corrective rework. First backend build failed TS2352 in JSON redaction, subsequently corrected; final CI pending. See api/e13-quality-assurance.md. P0 formal sign-off and other E13 modules remain open.
+
+## E13-B versioned reporting
+Implemented report register, frozen aggregate and source lineage digest, independent approval/publication, successor versions, controlled PDF/XLSX/CSV renderers, typed React reporting workspace and verified downloads. Tests cover denied stale data, independent approval, immutable content and file structure; latest CI pending. See api/e13-reporting.md. QA migration delimiter regression addressed. Production acceptance remains open.
