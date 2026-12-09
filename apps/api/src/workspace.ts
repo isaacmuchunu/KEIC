@@ -20,7 +20,7 @@ import {QaCreate,QaMutation,qaList,qaDetail,qaCreate,qaMutate,type QaScope} from
 import {OptimisationInput,OptimisationSave,evaluateAllocation} from './workspace-optimisation';
 import {ScenarioMode,ScenarioCreate,ScenarioDecision,scenarioList,scenarioDetail,scenarioCreate,scenarioDecide,type ScenarioScope} from './workspace-scenarios';
 import {loadScenarioBaseline,digest,type BaselineQuery} from './workspace-scenario-baseline';
-import {ModelCreate,ModelDecision,modelList,modelCreate,modelDetail,modelDecide,type ModelScope} from './workspace-model-governance';
+import {ModelCreate,ModelDecision,ModelMonitorRequest,modelMonitor,modelList,modelCreate,modelDetail,modelDecide,type ModelScope} from './workspace-model-governance';
 import {ForecastOptions,forecastRead,type ForecastQuery} from './workspace-forecast';
 import {reportDigest,type ReportPayload} from './domain/report-document';
 import {ReportCreate,ReportMutation,ReportDownload,reportRegister,reportDetail,reportCreate,reportMutate,reportDownload,type ReportingScope} from './workspace-reporting';
@@ -85,6 +85,7 @@ class ScenarioCreateRequest extends IntersectionType(ReportQuery,ScenarioCreate)
 class ScenarioDecisionRequest extends IntersectionType(DataQuery,ScenarioDecision){}
 class ModelCreateRequest extends IntersectionType(ReportQuery,ModelCreate){}
 class ModelDecisionRequest extends IntersectionType(DataQuery,ModelDecision){}
+class ModelMonitorQuery extends IntersectionType(DataQuery,ModelMonitorRequest){}
 class ForecastRequest extends IntersectionType(ReportQuery,ForecastOptions){}
 class SavedReportCreate extends IntersectionType(ReportQuery,ReportCreate){}
 class SavedReportMutation extends IntersectionType(DataQuery,ReportMutation){}
@@ -432,6 +433,7 @@ export class WorkspaceService{
   const evaluate=(v:ForecastQuery)=>{if(v.rootId!==s.rootId||v.periodId!==s.periodId||v.domain!==s.domain||v.purpose!==s.purpose)throw new NotFoundException();return forecastRead(tx,actor,assignmentId,v,periodId=>this.sectionScope(tx,a,{...v,periodId}));};
   return {s,evaluate};
  }
+ async modelMonitor(actor:string,assignmentId:string,q:ModelMonitorQuery){return this.dataWrite(actor,async tx=>{const {s,evaluate}=await this.modelScope(tx,actor,assignmentId,q);return modelMonitor(tx,s,q,evaluate);});}
  async modelList(actor:string,assignmentId:string,q:DataQuery){return this.run(actor,async tx=>{const {s}=await this.modelScope(tx,actor,assignmentId,q);return modelList(tx,s);});}
  async modelCreate(actor:string,assignmentId:string,q:ModelCreateRequest){return this.dataWrite(actor,async tx=>{const {s,evaluate}=await this.modelScope(tx,actor,assignmentId,q);return modelCreate(tx,s,q,evaluate);});}
  async modelDetail(actor:string,assignmentId:string,id:string,q:DataQuery){return this.run(actor,async tx=>{const {s,evaluate}=await this.modelScope(tx,actor,assignmentId,q);return modelDetail(tx,s,id,evaluate);});}
@@ -568,6 +570,7 @@ export class WorkspaceController{
  @Post(':assignmentId/scenarios') @Header('Cache-Control','no-store') scenarioCreate(@Req() r:ActorRequest,@Param('assignmentId',ParseUUIDPipe) id:string,@Body() q:ScenarioCreateRequest){return this.service.scenarioCreate(r.actor,id,q);}
  @Get(':assignmentId/scenarios/:runId') @Header('Cache-Control','no-store') scenarioDetail(@Req() r:ActorRequest,@Param('assignmentId',ParseUUIDPipe) id:string,@Param('runId',ParseUUIDPipe) rid:string,@Query() q:DataQuery){return this.service.scenarioDetail(r.actor,id,rid,q);}
  @Post(':assignmentId/scenarios/:runId/actions') @Header('Cache-Control','no-store') scenarioDecide(@Req() r:ActorRequest,@Param('assignmentId',ParseUUIDPipe) id:string,@Param('runId',ParseUUIDPipe) rid:string,@Body() q:ScenarioDecisionRequest){return this.service.scenarioDecide(r.actor,id,rid,q);}
+ @Post(':assignmentId/models/monitor') @Header('Cache-Control','no-store') modelMonitor(@Req() r:ActorRequest,@Param('assignmentId',ParseUUIDPipe) id:string,@Body() q:ModelMonitorQuery){return this.service.modelMonitor(r.actor,id,q);}
  @Get(':assignmentId/models') @Header('Cache-Control','no-store') modelList(@Req() r:ActorRequest,@Param('assignmentId',ParseUUIDPipe) id:string,@Query() q:DataQuery){return this.service.modelList(r.actor,id,q);}
  @Post(':assignmentId/models') @Header('Cache-Control','no-store') modelCreate(@Req() r:ActorRequest,@Param('assignmentId',ParseUUIDPipe) id:string,@Body() q:ModelCreateRequest){return this.service.modelCreate(r.actor,id,q);}
  @Get(':assignmentId/models/:evaluationId') @Header('Cache-Control','no-store') modelDetail(@Req() r:ActorRequest,@Param('assignmentId',ParseUUIDPipe) id:string,@Param('evaluationId',ParseUUIDPipe) eid:string,@Query() q:DataQuery){return this.service.modelDetail(r.actor,id,eid,q);}

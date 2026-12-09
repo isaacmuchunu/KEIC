@@ -30,14 +30,20 @@ test('E13 forecast actual published matched-term measures, exact scope and data 
  for(const c of cases){const result=await ws.forecast(author.id,grant.id,q(c));assert.equal(result.status,'EXPLORATORY_PROJECTION');assert.equal(result.projection.estimate,c.expected);assert.equal(result.projection.year,2027);assert.equal(result.observations.length,12);assert.equal(result.reportingInstitutions,1);assert.equal(result.holdout.mae,0);assert.equal(result.validationMode,'RETROSPECTIVE_LATEST_PUBLICATION_NOT_POINT_IN_TIME');assert.equal(result.operationalAction,false);assert.match(result.lineageDigest,/^[a-f0-9]{64}$/);}
  const base=q(cases[0]);
  const reviewerGrant=await db.roleAssignment.findFirstOrThrow({where:{principalId:reviewer.id,institutionId:school.id}});
- for(const [role,codes] of [[a.roleId,['model:read','model:draft','model:review','forecast:read']],[r.roleId,['model:read','model:review','model:suspend','forecast:read','indicator:read']]])for(const code of codes){const p=await db.permission.upsert({where:{code},create:{code,description:code},update:{}});await db.rolePermission.upsert({where:{roleId_permissionId:{roleId:role,permissionId:p.id}},create:{roleId:role,permissionId:p.id},update:{}});}
+ for(const [role,codes] of [[a.roleId,['model:read','model:draft','model:review','forecast:read']],[r.roleId,['model:read','model:review','model:suspend','model:monitor','forecast:read','indicator:read']]])for(const code of codes){const p=await db.permission.upsert({where:{code},create:{code,description:code},update:{}});await db.rolePermission.upsert({where:{roleId_permissionId:{roleId:role,permissionId:p.id}},create:{roleId:role,permissionId:p.id},update:{}});}
  const evaluated=await ws.forecast(author.id,grant.id,base),input={...base,title:'Synthetic forecast evaluation',requestId:randomUUID(),evidenceDigest:evaluated.evidenceDigest};
  await assert.rejects(()=>ws.modelCreate(author.id,grant.id,{...input,evidenceDigest:'0'.repeat(64)}),e=>e.getStatus()===409);
  const model=await ws.modelCreate(author.id,grant.id,input);assert.equal(model.state,'DRAFT');assert.equal((await ws.modelCreate(author.id,grant.id,input)).id,model.id);
  const act=(who,g,version,action)=>ws.modelDecide(who.id,g.id,model.id,{...base,expectedVersion:version,action,rationale:'Independent synthetic evidence review'});
  await act(author,grant,0,'submit');await assert.rejects(()=>act(author,grant,1,'approve'),e=>e.getStatus()===403);
  await act(reviewer,reviewerGrant,1,'approve');assert.equal((await ws.modelDetail(reviewer.id,reviewerGrant.id,model.id,base)).status,'BASELINE_GATE_PASSED');
+ await assert.rejects(()=>ws.modelMonitor(author.id,grant.id,{...base,evaluationIds:[model.id]}),e=>e.getStatus()===404);
+ await assert.rejects(()=>ws.modelMonitor(reviewer.id,reviewerGrant.id,{...base,evaluationIds:[model.id,randomUUID()]}),e=>e.getStatus()===404);
+ const checked=await ws.modelMonitor(reviewer.id,reviewerGrant.id,{...base,evaluationIds:[model.id]});assert.equal(checked.checks[0].status,'BASELINE_GATE_PASSED');assert.equal(checked.operationalAction,false);
+ await assert.rejects(()=>db.modelMonitoringCheck.update({where:{id:checked.checks[0].id},data:{status:'SUSPENDED'}}));
+ assert.equal((await ws.modelDetail(reviewer.id,reviewerGrant.id,model.id,base)).monitoring.length,1);
  await act(reviewer,reviewerGrant,2,'suspend');assert.equal((await ws.modelDetail(reviewer.id,reviewerGrant.id,model.id,base)).state,'SUSPENDED');
+ assert.equal((await ws.modelMonitor(reviewer.id,reviewerGrant.id,{...base,evaluationIds:[model.id]})).checks[0].status,'SUSPENDED');
  await assert.rejects(()=>db.modelEvaluation.update({where:{id:model.id},data:{title:'Tampered'}}));
  await assert.rejects(()=>ws.forecast(author.id,grant.id,{...base,rootId:original.id}),e=>e.getStatus()===404);
  await assert.rejects(()=>ws.forecast(author.id,a.id,base),e=>e.getStatus()===404);

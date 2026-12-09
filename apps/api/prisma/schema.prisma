@@ -1251,6 +1251,7 @@ model ModelEvaluation {
  version Int @default(0)
  createdAt DateTime @default(now())
  events ModelEvaluationEvent[]
+ monitoring ModelMonitoringCheck[]
  @@unique([authorId,requestId])
  @@index([organisationId,rootId,periodId,domain,purpose])
 }
@@ -1265,4 +1266,19 @@ model ModelEvaluationEvent {
  rationale String
  createdAt DateTime @default(now())
  @@unique([evaluationId,sequence])
+}
+
+model ModelMonitoringCheck {
+ id String @id @default(uuid())
+ evaluationId String
+ evaluation ModelEvaluation @relation(fields:[evaluationId],references:[id],onDelete:Restrict)
+ actorId String
+ assignmentId String
+ evaluationVersion Int
+ publicationVersion Int?
+ status String
+ reason String
+ evidenceDigest String
+ createdAt DateTime @default(now())
+ @@index([evaluationId,createdAt])
 }
