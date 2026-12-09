@@ -5,6 +5,7 @@ const signature='keic_reporting.resource_indicator(text,text,text,integer,text,t
 const sql=`CREATE FUNCTION ${signature.replace('(text,text,text,integer,text,text,text,integer,text)','(assignment_id text, school_id text, period_id text, publication_version integer, domain_code text, purpose_code text, metric_code text, definition_version integer, dimensions_key text)')} RETURNS jsonb
 LANGUAGE plpgsql STABLE SECURITY DEFINER
 SET search_path=pg_catalog,pg_temp
+SET timezone='UTC'
 AS $body$
 DECLARE allowed boolean; result jsonb; moment timestamptz := statement_timestamp();
 BEGIN

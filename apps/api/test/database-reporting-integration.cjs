@@ -19,7 +19,7 @@ test('database-authenticated read gateway: direct and geographic assignment, for
   const url=new URL(process.env.DATABASE_URL);url.username='keic_report_test';url.password=password;
   reader=new PrismaClient({datasourceUrl:url.href});
   const read=(a=assignment.id,s=school.id,domain='WORKFORCE',purpose='DEMO',metric='teacher_coverage',client=reader)=>client.$queryRaw`SELECT keic_reporting.resource_indicator(${a},${s},${row.periodId},${row.publication.version}::int,${domain},${purpose},${metric},1,${row.dimensionKey}) AS result`;
-  assert.equal((await read())[0].result.value,row.value.toString());
+  assert.ok(row.value.equals((await read())[0].result.value));
   assert.equal((await read(geo.id))[0].result.institutionId,school.id);
   assert.equal((await read(geo.id,other.id))[0].result.institutionId,other.id);
   await assert.rejects(()=>read(assignment.id,other.id),denied);
@@ -31,7 +31,9 @@ test('database-authenticated read gateway: direct and geographic assignment, for
    await tx.$queryRaw`SELECT set_config('keic.actor_id',${outside.principalId},true)`;
    await assert.rejects(()=>read(outside.id,school.id,'WORKFORCE','DEMO','teacher_coverage',tx),denied);
   }).catch(e=>{if(!denied(e)&&e.code!=='P2028')throw e});
-  await db.$executeRaw`UPDATE keic_private.report_identity SET revoked_at=CURRENT_TIMESTAMP WHERE login_name='keic_report_test'`;
+  await db.$executeRaw`UPDATE keic_private.report_identity SET expires_at=CURRENT_TIMESTAMP-INTERVAL '1 second' WHERE login_name='keic_report_test'`;
+  await assert.rejects(()=>read(),denied);
+  await db.$executeRaw`UPDATE keic_private.report_identity SET expires_at=CURRENT_TIMESTAMP+INTERVAL '1 hour',revoked_at=CURRENT_TIMESTAMP WHERE login_name='keic_report_test'`;
   await assert.rejects(()=>read(),denied);
  }finally{await reader?.$disconnect();await worker?.$disconnect();
   await db.$executeRaw`DELETE FROM keic_private.report_identity WHERE login_name='keic_report_test'`.catch(()=>{});
