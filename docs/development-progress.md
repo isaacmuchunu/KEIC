@@ -80,3 +80,6 @@ Implemented report register, frozen aggregate and source lineage digest, indepen
 
 ## E13-C forecasting
 E13-B both CI passed at 991395a. Implemented assignment-scoped matched-term enrolment, reported staffing requirement and facility occupancy forecasting with chronological selection/holdout, baseline gate, exploratory error range, lineage digest and React forecast workspace. No operational action or calibrated interval claim. See api/e13-forecasting.md. Expanded tests committed; check latest CI. Point-in-time validation and independent model governance remain open.
+
+## E13-D scenario comparisons
+Added common latest-publication baseline, alternative constraints and deterministic adverse stress, whole-headcount conservation and donor protection, independent advisory review, immutable audit/history and Tailwind planning workspace. E13-C both CI passed at eba6e85; E13-D initial API both CI passed at 9e0c4b8. Expanded tests and requirements documentation committed; final CI must be checked. No official resource decisions or production release authorisation. See api/e13-scenarios.md.

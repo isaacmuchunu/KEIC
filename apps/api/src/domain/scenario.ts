@@ -16,7 +16,7 @@ function validate(b:Baseline,a:Assumptions){
  const ids=new Set(b.schools.map(s=>s.id));
  if(!scenarioModes.includes(b.mode)||!ids.size||ids.size!==b.schools.length||ids.size>500||b.schools.some(s=>!integer(s.demand,0,1e9)||(b.mode==='ENROLMENT'?s.resource!==null:s.resource===null||!integer(s.resource,0,1e9))))throw Error('INVALID_BASELINE');
  if(!integer(a.budgetKes,0,1e12)||!integer(a.maxAddedUnits,0,1e6)||!integer(a.growthStressBps,0,5000)||!integer(a.costStressBps,0,5000)||!Array.isArray(a.alternatives)||a.alternatives.length<2||a.alternatives.length>5)throw Error('INVALID_CONSTRAINTS');
- const names=new Set<string>();
+ const names=new Set<string>(),distinct=new Set<string>();
  for(const x of a.alternatives){
   if(typeof x.name!=='string'||x.name.trim().length<3||x.name.length>100||names.has(x.name.trim().toLowerCase())||!integer(x.growthBps,-5000,10000)||!integer(x.unitCostKes,0,1e7)||!integer(x.transferCostKes,0,1e7)||!Array.isArray(x.additions)||!Array.isArray(x.transfers)||x.additions.length>500||x.transfers.length>500)throw Error('INVALID_ALTERNATIVE');
   names.add(x.name.trim().toLowerCase());
@@ -24,6 +24,8 @@ function validate(b:Baseline,a:Assumptions){
   if(x.additions.some(v=>!ids.has(v.institutionId)||!integer(v.units,1,1e6))||new Set(x.additions.map(v=>v.institutionId)).size!==x.additions.length||x.transfers.some(v=>!ids.has(v.fromId)||!ids.has(v.toId)||v.fromId===v.toId||!integer(v.units,1,1e6))||new Set(x.transfers.map(v=>v.fromId+'|'+v.toId)).size!==x.transfers.length)throw Error('INVALID_ALLOCATION');
   if(x.additions.length&&x.unitCostKes===0||x.transfers.length&&x.transferCostKes===0)throw Error('COST_REQUIRED');
   if(sum(x.additions.map(v=>v.units))>1e6||sum(x.transfers.map(v=>v.units))>1e6)throw Error('ALLOCATION_LIMIT');
+  const signature=JSON.stringify([x.growthBps,x.additions.length?x.unitCostKes:0,x.transfers.length?x.transferCostKes:0,x.additions.map(v=>[v.institutionId,v.units]).sort(),x.transfers.map(v=>[v.fromId,v.toId,v.units]).sort()]);
+  if(distinct.has(signature))throw Error('IDENTICAL_ALTERNATIVES');distinct.add(signature);
  }
 }
 function evaluate(b:Baseline,a:Assumptions,x:Alternative,stress:boolean){

@@ -43,6 +43,7 @@ async function find(tx:Prisma.TransactionClient,s:ScenarioScope,id:string){const
 function actions(s:ScenarioScope,r:ScenarioRun){return r.state==='DRAFT'&&r.authorId===s.actor&&s.can('scenario:draft')?['submit']:r.state==='SUBMITTED'&&r.authorId!==s.actor&&s.can('scenario:review')?['approve','reject']:[];}
 async function verified(r:ScenarioRun,load:Loader){
  const b=await load({...r,mode:r.mode as Mode});if(digest(b)!==r.baselineDigest||digest(r.baseline)!==r.baselineDigest)throw new ConflictException('Scenario baseline changed');
+ if(digest({title:r.title,baselineDigest:r.baselineDigest,assumptions:r.assumptions})!==r.inputDigest)throw new ConflictException('Scenario assumptions integrity mismatch');
  const result=compare(b,r.assumptions as unknown as Assumptions);
  if(digest(result)!==r.resultDigest||digest(r.result)!==r.resultDigest)throw new ConflictException('Scenario result integrity mismatch');
  return {baseline:b,assumptions:r.assumptions,result};

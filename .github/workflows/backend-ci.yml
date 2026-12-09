@@ -69,6 +69,7 @@ jobs:
       - run: node --test test/qa-integration.cjs
       - run: node --test test/reporting-integration.cjs
       - run: node --test test/forecast-integration.cjs
+      - run: node --test test/scenario-integration.cjs
       - uses: actions/upload-artifact@v4
         with:
           name: reviewed-candidate-migration

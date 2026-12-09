@@ -14,6 +14,8 @@ export function ScenarioComposer({data,busy,onCreate}:{data:BaselineResponse;bus
  function submit(e:FormEvent){
   e.preventDefault();if(busy||!confirm)return;
   const options=assumptions.alternatives,names=options.map(x=>x.name.trim().toLowerCase());
+  const signatures=options.map(x=>JSON.stringify([x.growthBps,x.additions.length?x.unitCostKes:0,x.transfers.length?x.transferCostKes:0,x.additions.map(v=>[v.institutionId,v.units]).sort(),x.transfers.map(v=>[v.fromId,v.toId,v.units]).sort()]));
+  if(new Set(signatures).size!==signatures.length){E('Provide at least two substantively different assumption sets.');return;}
   if(new Set(names).size!==names.length||options.some(x=>x.additions.length&&x.unitCostKes<=0||x.transfers.length&&x.transferCostKes<=0||new Set(x.additions.map(a=>a.institutionId)).size!==x.additions.length||new Set(x.transfers.map(t=>t.fromId+'|'+t.toId)).size!==x.transfers.length||x.transfers.some(t=>t.fromId===t.toId))){E('Use unique alternative names and allocations, distinct donor/recipient institutions and explicit positive unit costs.');return;}
   onCreate({title:title.trim(),baselineDigest:data.baselineDigest,requestId:request.current,assumptions});
  }
