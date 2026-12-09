@@ -63,6 +63,7 @@ jobs:
       - run: node --test test/anomaly-integration.cjs
       - run: node --test test/intervention-integration.cjs
       - run: node --test test/workspace-acceptance-integration.cjs
+      - run: node --test test/qa-integration.cjs
       - uses: actions/upload-artifact@v4
         with:
           name: reviewed-candidate-migration

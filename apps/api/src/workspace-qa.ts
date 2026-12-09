@@ -41,6 +41,10 @@ const where=(s:QaScope)=>({organisationId:s.organisationId,institutionId:{in:s.s
 const scopeAudit=(s:QaScope)=>({assignmentId:s.assignmentId,domain:s.domain,purpose:s.purpose});
 const include={findings:{orderBy:{id:'asc' as const}},events:{orderBy:{sequence:'asc' as const}}} satisfies Prisma.QaVisitInclude;
 type Visit=Prisma.QaVisitGetPayload<{include:typeof include}>;
+function redactedCompletion(detail:Prisma.JsonValue){
+ const items=detail&&typeof detail==='object'&&!Array.isArray(detail)&&Array.isArray(detail.items)?detail.items:[];
+ return {items:items.flatMap(i=>i&&typeof i==='object'&&!Array.isArray(i)&&typeof i.findingId==='string'&&typeof i.description==='string'?[{findingId:i.findingId,description:i.description}]:[])};
+}
 async function find(tx:Prisma.TransactionClient,s:QaScope,id:string){
  const v=await tx.qaVisit.findFirst({where:{id,...where(s)},include});
  // Drafts and submitted inspections are not disclosed to the school until independent issuance.
@@ -69,7 +73,7 @@ export async function qaDetail(tx:Prisma.TransactionClient,s:QaScope,id:string){
  const v=await find(tx,s,id),evidence=s.can('qa:evidence');
  const events=v.events.map(e=>({sequence:e.sequence,attempt:e.attempt,action:e.action,fromState:e.fromState,toState:e.toState,createdAt:e.createdAt,
   // Rationale and evidence-bearing detail are restricted. Schools without evidence access still see their own corrective plan and completion descriptions.
-  rationale:evidence?e.rationale:null,detail:e.action==='submit_plan'?e.detail:e.action==='record_completion'&&!evidence?{items:(e.detail as {items:CompletionItem[]}).items.map(i=>({findingId:i.findingId,description:i.description}))}:evidence?e.detail:null}));
+  rationale:evidence?e.rationale:null,detail:e.action==='submit_plan'?e.detail:e.action==='record_completion'&&!evidence?redactedCompletion(e.detail):evidence?e.detail:null}));
  await tx.auditEvent.create({data:{actor:s.actor,action:'workspace.qa.read',target:id,detail:scopeAudit(s)}});
  return {id:v.id,institutionId:v.institutionId,title:v.title,visitedAt:v.visitedAt,state:v.state,version:v.version,attempt:v.attempt,findings:v.findings.map(f=>({id:f.id,standardRef:f.standardRef,title:f.title,severity:f.severity,observation:evidence?f.observation:null,evidenceRef:evidence?f.evidenceRef:null,evidenceHash:evidence?f.evidenceHash:null})),events,actions:actions(s,v),evidenceVisible:evidence,synthetic:true,artifactVerification:'DECLARED_HASH_NOT_BYTE_VERIFIED'};
 }
