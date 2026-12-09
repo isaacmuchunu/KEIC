@@ -1,3 +1,4 @@
+import {RegisterSummary} from '../../components/RegisterSummary';
 import {useState} from 'react';
 import {Panel} from '../../components/Panel';
 import {ResourceState} from '../../components/ResourceState';
@@ -20,6 +21,7 @@ export function DataWorkspace({assignmentId,q,token,onLogout}:{assignmentId:stri
  const canMaster=d.sources.some(s=>s.enabled&&s.canSubmit!==false&&s.contracts.some(c=>c.schoolMaster));
  const rows=d.items.filter(b=>[b.source.name,b.state,b.id].join(' ').toLowerCase().includes(search.toLowerCase()));
  return <div className="flex flex-col gap-4">
+  <RegisterSummary label="Data intake summary" bounded={d.truncated} items={[{label:'Received batches',value:d.items.length},{label:'Awaiting validation',value:d.items.filter(b=>b.state==='RECEIVED').length},{label:'Review required',value:d.items.filter(b=>b.state==='REVIEW_REQUIRED').length},{label:'Enabled source channels',value:d.sources.filter(s=>s.enabled).length}]}/>
   {mutation.error&&<p role="alert" className="notice">{mutation.error} Review the register before retrying.</p>}
   {d.canCreate&&<div><button className="secondary" onClick={()=>C(create==='CSV'?null:'CSV')} disabled={mutation.busy}>{create==='CSV'?'Close import form':'Receive CSV batch'}</button><button className="secondary ml-2" onClick={()=>C(create==='FILE'?null:'FILE')} disabled={mutation.busy}>{create==='FILE'?'Close spreadsheet form':'Upload Excel or CSV'}</button>{canMaster&&<button className="secondary ml-2" disabled={mutation.busy} onClick={()=>{P(null);C(create==='MASTER'?null:'MASTER')}}>{create==='MASTER'?'Close master preview':'Reconcile school master'}</button>}</div>}
   {create==='FILE'&&d.canCreate&&<SpreadsheetForm data={d} busy={mutation.busy} onCreate={input=>void mutation.execute(()=>repo.file(input),r=>{C(null);S(r.id)},resource.reload)}/>}
