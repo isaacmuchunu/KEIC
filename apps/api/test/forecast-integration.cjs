@@ -42,6 +42,9 @@ test('E13 forecast actual published matched-term measures, exact scope and data 
  const checked=await ws.modelMonitor(reviewer.id,reviewerGrant.id,{...base,evaluationIds:[model.id]});assert.equal(checked.checks[0].status,'BASELINE_GATE_PASSED');assert.equal(checked.operationalAction,false);
  await assert.rejects(()=>db.modelMonitoringCheck.update({where:{id:checked.checks[0].id},data:{status:'SUSPENDED'}}));
  assert.equal((await ws.modelDetail(reviewer.id,reviewerGrant.id,model.id,base)).monitoring.length,1);
+ const source=await db.dataSource.findUniqueOrThrow({where:{code:'DEMO-E13-FORECAST-ENROLMENT'}});await db.dataSource.update({where:{id:source.id},data:{enabled:false}});
+ const invalid=await ws.modelMonitor(reviewer.id,reviewerGrant.id,{...base,evaluationIds:[model.id]});assert.equal(invalid.checks[0].status,'REVALIDATION_REQUIRED');assert.equal((await db.modelEvaluation.findUniqueOrThrow({where:{id:model.id}})).state,'APPROVED');
+ await db.dataSource.update({where:{id:source.id},data:{enabled:true}});
  await act(reviewer,reviewerGrant,2,'suspend');assert.equal((await ws.modelDetail(reviewer.id,reviewerGrant.id,model.id,base)).state,'SUSPENDED');
  assert.equal((await ws.modelMonitor(reviewer.id,reviewerGrant.id,{...base,evaluationIds:[model.id]})).checks[0].status,'SUSPENDED');
  await assert.rejects(()=>db.modelEvaluation.update({where:{id:model.id},data:{title:'Tampered'}}));

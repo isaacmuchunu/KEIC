@@ -19,3 +19,6 @@ Status: implementation and automated acceptance candidate, not formal government
 5. Resolve E12 formal P0 sign-off and E14 privacy, source agreements, least-privilege DB runtime, migration, production RLS, incident response and pilot go/no-go. Do not enable live data or grant operational authority by accepting this document.
  
 No claim of actual stakeholder approval, production readiness, WCAG conformance or independent design-skill audit. P2 deferred. All new synthetic fixtures remain under lib/synthetic. Automated verification recorded for 53b0372: backend job 148156011163 and frontend job 148156012098 both completed successfully. Earlier model audit-call compiler error TS1005 was corrected before this successful run. This records synthetic development evidence, not P1 formal acceptance.
+
+## Post-acceptance hardening
+Added solver provenance revalidation and an immutable scoped model-monitoring ledger with portfolio selection and explicit checks. Expanded tests include generated scenario approval, idempotency provenance collision, monitoring denial, stale source, immutable check history and browser confirmation. These are new candidate changes; verify current head CI before recording final combined acceptance. Formal P0/P1 sign-off remains open.
