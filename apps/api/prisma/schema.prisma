@@ -559,6 +559,10 @@ model FactRevision {
   ict ICTAssetFact?
   connectivity ConnectivityFact?
   pathway PathwayFact?
+  inclusion InclusionFact?
+  inclusionAccess InclusionAccessFact?
+  inclusionDevice InclusionDeviceFact?
+  inclusionStaff InclusionStaffFact?
   publicationEntries PublicationEntry[]
   lineage AnalyticalLineage[]
   correctionRequests CorrectionRequest[]
@@ -1321,4 +1325,42 @@ model PathwayFact {
   teacherDeployed Int?
   roomRequired Int?
   roomReady Int?
+}
+
+model InclusionFact {
+  factId String @id
+  fact FactRevision @relation(fields: [factId], references: [id], onDelete: Restrict)
+  level Level
+  gradeCode String
+  provisionMode String
+  enrolled Int
+  supportRequired Int
+  supportPlanned Int
+  supportReceived Int
+}
+
+model InclusionAccessFact {
+  factId String @id
+  fact FactRevision @relation(fields: [factId], references: [id], onDelete: Restrict)
+  categoryCode String
+  required Int
+  assessed Int
+  accessible Int
+}
+
+model InclusionDeviceFact {
+  factId String @id
+  fact FactRevision @relation(fields: [factId], references: [id], onDelete: Restrict)
+  categoryCode String
+  required Int
+  available Int
+  functional Int
+}
+
+model InclusionStaffFact {
+  factId String @id
+  fact FactRevision @relation(fields: [factId], references: [id], onDelete: Restrict)
+  categoryCode String
+  required Int
+  deployed Int
 }

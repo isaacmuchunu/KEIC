@@ -1,0 +1,38 @@
+
+model InclusionFact {
+  factId String @id
+  fact FactRevision @relation(fields: [factId], references: [id], onDelete: Restrict)
+  level Level
+  gradeCode String
+  provisionMode String
+  enrolled Int
+  supportRequired Int
+  supportPlanned Int
+  supportReceived Int
+}
+
+model InclusionAccessFact {
+  factId String @id
+  fact FactRevision @relation(fields: [factId], references: [id], onDelete: Restrict)
+  categoryCode String
+  required Int
+  assessed Int
+  accessible Int
+}
+
+model InclusionDeviceFact {
+  factId String @id
+  fact FactRevision @relation(fields: [factId], references: [id], onDelete: Restrict)
+  categoryCode String
+  required Int
+  available Int
+  functional Int
+}
+
+model InclusionStaffFact {
+  factId String @id
+  fact FactRevision @relation(fields: [factId], references: [id], onDelete: Restrict)
+  categoryCode String
+  required Int
+  deployed Int
+}

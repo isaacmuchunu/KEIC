@@ -57,3 +57,21 @@ class SpreadsheetTests(unittest.TestCase):
             self.assertIsNone(rows[0]["payload"]["capacity"])
             self.assertEqual(rows[1]["payload"]["teacherRequired"],4)
             self.assertIsNone(rows[1]["payload"]["demand"])
+
+    def test_inclusion_formats_and_closed_aggregate_fields(self):
+        from keic_analytics.spreadsheets import header
+        examples = [
+            ("INCLUSION", ["SNE","SNE_FOUNDATION","STAGE_BASED",50,30,20,20], "supportReceived", 20),
+            ("INCLUSION_ACCESS", ["SANITATION",10,8,5], "accessible", 5),
+            ("INCLUSION_DEVICE", ["MOBILITY",10,7,5], "functional", 5),
+            ("INCLUSION_STAFF", ["SPECIALIST_TEACHER",10,5], "deployed", 5),
+        ]
+        for kind, values, key, expected in examples:
+            h = header(kind)
+            row = ["DEMO-SCHOOL-001","2026-02-01T00:00:00Z",*values]
+            for fmt, encoder in [("CSV",csv_bytes),("XLSX",xlsx_bytes)]:
+                self.assertEqual(parse_upload(encoder([h,row]),fmt,kind)["rows"][0]["payload"][key],expected)
+            with self.assertRaises(ValueError):
+                parse_upload(csv_bytes([list(h)+["diagnosis"],row+["private"]]),"CSV",kind)
+        with self.assertRaises(ValueError):
+            parse_upload(csv_bytes([header("INCLUSION_STAFF"),["DEMO-SCHOOL-001","2026-02-01T00:00:00Z","SPECIALIST_TEACHER",10,1.5]]),"CSV","INCLUSION_STAFF")

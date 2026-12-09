@@ -38,5 +38,6 @@ const counties=['Mombasa','Kwale','Kilifi','Tana River','Lamu','Taita Taveta','G
  await tx.sourceContract.upsert({where:{sourceId_version:{sourceId:source.id,version:1}},update:{},create:{sourceId:source.id,version:1,schema:{kinds:['ENROLMENT'],payloadSchemas:{ENROLMENT:{additionalProperties:false,required:['level','gradeCode','sexCode','count'],properties:{level:{type:'string',enum:['PRIMARY','JUNIOR']},gradeCode:{type:'string',enum:['G1','G2','G3','G4','G5','G6','G7','G8','G9']},sexCode:{type:'string',enum:['M','F','UNKNOWN']},count:{type:'integer',minimum:0,maximum:100000}}}}},fieldClassification:{},precedence:1,approvedBy:'fixture',validFrom:from}});
  await require('./source-catalogue.cjs')(tx,from);
  await require('./pathway-catalogue.cjs')(tx,curriculum,from);
+ await require('./inclusion-catalogue.cjs')(tx,from);
  });console.log('Synthetic registry and non-login authorization fixture seeded.');
 })().catch(()=>{console.error('Synthetic seed failed');process.exitCode=1;}).finally(()=>db.$disconnect());

@@ -18,6 +18,10 @@ MAX_EXPANDED = 8_000_000
 ENVELOPE = ("institutionId", "periodId", "kind", "observedAt", "payload")
 # Closed schema: only aggregate fields supported by NestJS domain validators.
 FIELDS = {
+    "INCLUSION": ("level","gradeCode","provisionMode","enrolled","supportRequired","supportPlanned","supportReceived"),
+    "INCLUSION_ACCESS": ("categoryCode","required","assessed","accessible"),
+    "INCLUSION_DEVICE": ("categoryCode","required","available","functional"),
+    "INCLUSION_STAFF": ("categoryCode","required","deployed"),
     "ENROLMENT": ("level", "gradeCode", "sexCode", "count"),
     "ATTENDANCE": ("gradeCode", "attendedDays", "expectedDays"),
     "TRANSITION": ("originGradeCode", "destinationLevel", "eligible", "confirmed", "unresolved"),
@@ -30,6 +34,7 @@ FIELDS = {
 }
 NUMERIC = {"count","attendedDays","expectedDays","eligible","confirmed","unresolved","deployed","required","assessed","attained","total","usable","capacity","occupancy","inventory","operational","faulty","bandwidthMbps","availableMinutes","observedMinutes"}
 OPTIONAL = {"learningAreaCode","capacity","occupancy","connected","bandwidthMbps","availableMinutes","observedMinutes"}
+NUMERIC.update({"supportRequired","supportPlanned","supportReceived","assessed","accessible","available","functional"})
 NUMERIC.update({"demand","enrolled","teacherRequired","teacherDeployed","roomRequired","roomReady"})
 # PATHWAY conditionally nullable fields; other templates retain their existing rules.
 PATHWAY_NULLABLE = {"demand","confirmed","unresolved","capacity","enrolled","teacherRequired","teacherDeployed","roomRequired","roomReady"}
@@ -112,7 +117,7 @@ def parse_value(key, text, template=None):
     if text == "" and (key in OPTIONAL or (template == "PATHWAY" and key in PATHWAY_NULLABLE)):
         return None
     if key in NUMERIC:
-        if not re.fullmatch(r"\d+(?:\.\d{1,6})?" if key in DECIMALS else r"\d+", text):
+        if not re.fullmatch(r"\d+(?:\.\d{1,6})?" if key in DECIMALS and not (template or "").startswith("INCLUSION") else r"\d+", text):
             raise ValueError("INVALID_NUMBER")
         value = float(text) if "." in text else int(text)
         if value > (9_999_999_999 if key in DECIMALS else 2_147_483_647):

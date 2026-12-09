@@ -1,3 +1,6 @@
+import {readGenome,genomeDirectory} from './workspace-schoolgenome';
+import {genomeDomains} from './domain/schoolgenome';
+import {readInclusion} from './workspace-inclusion';
 import {readPathway} from './workspace-pathway';
 import {readAdvancedProfile} from './workspace-advanced';
 import {retainSyntheticEvidence} from './domain/evidence-storage';
@@ -50,6 +53,18 @@ class DataQuery{
  @IsString() @Length(1,80) purpose:string;
 }
 class SectionQuery extends DataQuery{ @Type(()=>Number) @IsInt() @Min(1) @Max(2147483647) publicationVersion:number; }
+class GenomeQuery extends SectionQuery{
+ @IsOptional() @IsUUID() schoolId?:string;
+ @IsOptional() @Type(()=>Number) @IsInt() @Min(1) @Max(6) history?:number;
+ @IsOptional() @IsString() @Length(0,100) search?:string;
+ @IsOptional() @Type(()=>Number) @IsInt() @Min(0) @Max(49) page?:number;
+}
+class InclusionQuery extends SectionQuery{
+ @IsIn(['INCLUSION','INCLUSION_ACCESS','INCLUSION_DEVICE','INCLUSION_STAFF']) kind:string;
+ @IsString() @Length(2,2000) dimensions:string;
+ @IsOptional() @Type(()=>Number) @IsInt() @Min(0) @Max(49) page?:number;
+ @IsOptional() @Type(()=>Number) @IsInt() @Min(0) @Max(2147483647) budgetUnits?:number;
+}
 class PathwayQuery extends SectionQuery{
  @IsIn(['G10','G11','G12']) gradeCode:'G10'|'G11'|'G12';
  @IsOptional() @IsString() @Length(1,80) combinationCode?:string;
@@ -240,6 +255,33 @@ export class WorkspaceService{
  async qaDetail(actor:string,assignmentId:string,id:string,q:DataQuery){return this.run(actor,async tx=>qaDetail(tx,await this.qaScope(tx,actor,assignmentId,q),id));}
  async qaCreate(actor:string,assignmentId:string,q:QaCreateQuery){return this.dataWrite(actor,async tx=>qaCreate(tx,await this.qaScope(tx,actor,assignmentId,q),q));}
  async qaMutate(actor:string,assignmentId:string,id:string,q:QaMutationQuery){return this.dataWrite(actor,async tx=>qaMutate(tx,await this.qaScope(tx,actor,assignmentId,q),id,q));}
+ async genome(actor:string,assignmentId:string,q:GenomeQuery){return this.run(actor,async tx=>{
+  const a=(await this.assignments(tx,actor,assignmentId))[0],permission=a?.institution?'indicator:read':'indicator:geographic:read';
+  if(!a||!can(a,q.domain,q.purpose,permission))throw new NotFoundException();
+  const scope=await this.sectionScope(tx,a,q);
+  const publication=await tx.dataPublication.findUnique({where:{version:q.publicationVersion}});
+  if(!publication?.synthetic)throw new NotFoundException();
+  if(!q.schoolId){const result=await genomeDirectory(tx,q,scope.schools);await tx.auditEvent.create({data:{actor,action:'workspace.genome.directory',target:q.rootId,detail:{assignmentId,periodId:q.periodId,domain:q.domain,purpose:q.purpose}}});return result;}
+  if(!scope.schools.includes(q.schoolId))throw new NotFoundException();
+  const current=await tx.academicPeriod.findUniqueOrThrow({where:{id:q.periodId}});
+  const prior=await tx.academicPeriod.findMany({where:{code:{startsWith:'DEMO-'},curriculumId:current.curriculumId,endsAt:{lte:current.startsAt}},orderBy:[{startsAt:'desc'},{id:'asc'}],take:(q.history??4)-1});
+  for(const p of prior){const old=await this.sectionScope(tx,a,{...q,periodId:p.id});if(!old.schools.includes(q.schoolId))throw new NotFoundException();}
+  const domains=genomeDomains.filter(d=>can(a,d,q.purpose,permission));
+  const riskEnabled=process.env.KEIC_SYNTHETIC_RISK==='true';
+  const result=await readGenome(tx,q,[current,...prior],{domains,riskDomains:riskEnabled?domains.filter(d=>can(a,d,q.purpose,a.institution?'risk:case:read':'risk:case:geographic:read')):[],interventionDomains:riskEnabled?domains.filter(d=>can(a,d,q.purpose,a.institution?'intervention:read':'intervention:geographic:read')):[]},this.cases,this.interventions);
+  await tx.auditEvent.create({data:{actor,action:'workspace.genome.read',target:q.schoolId,detail:{assignmentId,rootId:q.rootId,domain:q.domain,purpose:q.purpose,periodId:q.periodId,publicationVersion:q.publicationVersion,domains,lineageDigest:result.lineageDigest}}});
+  return result;
+ });}
+ async inclusion(actor:string,assignmentId:string,q:InclusionQuery){return this.run(actor,async tx=>{
+  const a=(await this.assignments(tx,actor,assignmentId))[0],permission=a?.institution?'indicator:read':'indicator:geographic:read';
+  if(!a||!can(a,q.domain,q.purpose,permission))throw new NotFoundException();
+  const scope=await this.sectionScope(tx,a,q);
+  const allowSchoolResources=!!a.institution||can(a,q.domain,q.purpose,'scenario:institution:read');
+  if(q.budgetUnits!==undefined&&(!allowSchoolResources||!can(a,q.domain,q.purpose,'scenario:optimise')))throw new NotFoundException();
+  const result=await readInclusion(tx,q,scope.schools,allowSchoolResources);
+  await tx.auditEvent.create({data:{actor,action:'workspace.inclusion.read',target:q.rootId,detail:{assignmentId,domain:q.domain,purpose:q.purpose,periodId:q.periodId,publicationVersion:q.publicationVersion,kind:q.kind,lineageDigest:result.lineageDigest}}});
+  return result;
+ });}
  async pathway(actor:string,assignmentId:string,q:PathwayQuery){return this.run(actor,async tx=>{
   const a=(await this.assignments(tx,actor,assignmentId))[0],permission=a?.institution?'indicator:read':'indicator:geographic:read';
   if(!a||q.domain!=='LEARNERS'||!can(a,q.domain,q.purpose,permission))throw new NotFoundException();
@@ -636,6 +678,8 @@ export class WorkspaceController{
  @Post(':assignmentId/rules/:ruleId/decisions') @Header('Cache-Control','no-store') ruleDecision(@Req() r:ActorRequest,@Param('assignmentId',ParseUUIDPipe) id:string,@Param('ruleId',ParseUUIDPipe) rid:string,@Body() q:RuleDecision){return this.service.ruleDecision(r.actor,id,rid,q);}
  @Get(':assignmentId/inbox') @Header('Cache-Control','no-store') inbox(@Req() r:ActorRequest,@Param('assignmentId',ParseUUIDPipe) id:string,@Query() q:DataQuery){return this.service.inbox(r.actor,id,q);}
  @Post(':assignmentId/inbox/:notificationId/read') @Header('Cache-Control','no-store') inboxRead(@Req() r:ActorRequest,@Param('assignmentId',ParseUUIDPipe) id:string,@Param('notificationId',ParseUUIDPipe) nid:string,@Body() q:DataQuery){return this.service.inboxRead(r.actor,id,nid,q);}
+ @Get(':assignmentId/genome') @Header('Cache-Control','no-store') genome(@Req() r:ActorRequest,@Param('assignmentId',ParseUUIDPipe) id:string,@Query() q:GenomeQuery){return this.service.genome(r.actor,id,q);}
+ @Get(':assignmentId/inclusion') @Header('Cache-Control','no-store') inclusion(@Req() r:ActorRequest,@Param('assignmentId',ParseUUIDPipe) id:string,@Query() q:InclusionQuery){return this.service.inclusion(r.actor,id,q);}
  @Get(':assignmentId/pathways') @Header('Cache-Control','no-store') pathway(@Req() r:ActorRequest,@Param('assignmentId',ParseUUIDPipe) id:string,@Query() q:PathwayQuery){return this.service.pathway(r.actor,id,q);}
  @Get(':assignmentId/advanced') @Header('Cache-Control','no-store') advancedProfile(@Req() r:ActorRequest,@Param('assignmentId',ParseUUIDPipe) id:string,@Query() q:AdvancedProfileQuery){return this.service.advancedProfile(r.actor,id,q);}
  @Get(':assignmentId/institutions/:schoolId/identity') @Header('Cache-Control','no-store') institutionIdentity(@Req() r:ActorRequest,@Param('assignmentId',ParseUUIDPipe) id:string,@Param('schoolId',ParseUUIDPipe) sid:string,@Query() q:DataQuery){return this.service.institutionIdentity(r.actor,id,sid,q);}
