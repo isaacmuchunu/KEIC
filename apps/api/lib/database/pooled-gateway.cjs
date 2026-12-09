@@ -8,7 +8,6 @@ const innerSql=report.sql
  .replace('FROM keic_private.report_identity i\n   JOIN pg_catalog.pg_roles dbrole ON dbrole.oid=i.role_oid AND dbrole.rolname=i.login_name\n   JOIN public."Principal" u ON u.id=i.principal_id AND u.active','FROM public."Principal" u')
  .replace('WHERE i.login_name=session_user AND i.revoked_at IS NULL AND i.expires_at>moment','WHERE u.id=actor_id AND u.active');
 if(!innerSql.includes('WHERE u.id=actor_id AND u.active')||innerSql.includes('report_identity')||!innerSql.includes('resource_for_actor(actor_id'))throw Error('Reporting policy source changed');
--- Fixed direct-institution scope, no inherited geographic authority for these commands.
 const workflowScopeSignature='keic_reporting.workflow_scope(text,text,text,text,text,text,text[],boolean)';
 const workflowScopeSql=`CREATE FUNCTION keic_reporting.workflow_scope(actor_id text, assignment_id text, root_id text, period_id text, domain_code text, purpose_code text, required_permissions text[], moe_only boolean) RETURNS text
 LANGUAGE sql STABLE SECURITY INVOKER SET search_path=pg_catalog,pg_temp
@@ -113,111 +112,7 @@ BEGIN
   ) r;
  WHEN 'registry.restrict' THEN
   action_name:=args->>'decision';
-  IF action_name IS NULL OR action_name NOT IN ('reject','suspend','retire') OR length(btrim(coalesce(args->>'rationale',''))) NOT BETWEEN 5 AND 500 OR coalesce(args->>'cardDigest','') !~ '^[a-f0-9]{64}
-  SELECT coalesce(jsonb_agg(to_jsonb(n) ORDER BY n."createdAt" DESC,n.id),'[]'::jsonb) INTO result FROM
-   (SELECT id,"templateCode",state::text,"createdAt","deliveredAt","readAt" FROM public."NotificationRecord" WHERE "recipientId"=actor AND channel='IN_APP' ORDER BY "createdAt" DESC,id LIMIT 100) n;
- WHEN 'notifications.ack' THEN
-  IF args->>'id' IS NULL THEN RAISE EXCEPTION 'Command not authorised' USING ERRCODE='42501'; END IF;
-  UPDATE public."NotificationRecord" SET "readAt"=clock_timestamp() WHERE id=args->>'id' AND "recipientId"=actor AND channel='IN_APP' AND state='DELIVERED' AND "readAt" IS NULL;
-  GET DIAGNOSTICS changed=ROW_COUNT;
-  IF NOT EXISTS(SELECT 1 FROM public."NotificationRecord" WHERE id=args->>'id' AND "recipientId"=actor AND channel='IN_APP' AND state='DELIVERED') THEN RAISE EXCEPTION 'Command not authorised' USING ERRCODE='42501'; END IF;
-  result:=jsonb_build_object('acknowledged',true,'changed',changed=1);
- WHEN 'intake.own_status' THEN
-  SELECT jsonb_build_object('id',b.id,'state',b.state::text,'createdAt',b."createdAt",'domain',b.domain::text,'purpose',b.purpose) INTO result FROM public."ImportBatch" b WHERE b.id=args->>'id' AND b."submittedBy"=actor AND b.synthetic;
-  IF result IS NULL THEN RAISE EXCEPTION 'Command not authorised' USING ERRCODE='42501'; END IF;
- ELSE RAISE EXCEPTION 'Command not authorised' USING ERRCODE='42501';
- END CASE;
- INSERT INTO public."AuditEvent"(id,actor,action,target,detail) VALUES (gen_random_uuid()::text,actor,'pooled.'||action,coalesce(args->>'id',args->>'schoolId',actor),jsonb_build_object('requestId',c->>'requestId'));
- RETURN result;
-END
-$body$`;
-const statements=[
- 'CREATE ROLE '+executor+' NOLOGIN NOSUPERUSER NOCREATEDB NOCREATEROLE NOINHERIT NOBYPASSRLS NOREPLICATION',
- 'CREATE SCHEMA keic_crypto','REVOKE ALL ON SCHEMA keic_crypto FROM PUBLIC',
- 'CREATE EXTENSION pgcrypto WITH SCHEMA keic_crypto',
- 'REVOKE EXECUTE ON ALL FUNCTIONS IN SCHEMA keic_crypto FROM PUBLIC',
- 'GRANT USAGE ON SCHEMA keic_crypto TO '+executor,
- 'GRANT EXECUTE ON FUNCTION keic_crypto.hmac(bytea,bytea,text) TO '+executor,
- 'CREATE TABLE keic_private.pool_signing_key (singleton boolean PRIMARY KEY CHECK(singleton),key_bytes bytea NOT NULL CHECK(octet_length(key_bytes)=32),enabled boolean NOT NULL)',
- 'REVOKE ALL ON keic_private.pool_signing_key FROM PUBLIC',
- 'GRANT USAGE ON SCHEMA public,keic_private,keic_reporting TO '+executor,
- 'GRANT SELECT ON keic_private.pool_signing_key TO '+executor,
- 'GRANT SELECT (id,active,issuer,subject) ON public."Principal" TO '+executor,
- 'GRANT SELECT ON public."ImportBatch",public."NotificationRecord",public."RoleAssignment",public."AccessRole",public."Delegation",public."Organisation",public."Institution",public."AcademicPeriod",public."RolePermission",public."Permission",public."DomainEntitlement",public."QaVisit",public."ReportDocument",public."ScenarioRun",public."ModelEvaluation",public."GovernedModelVersion" TO '+executor,
- 'GRANT UPDATE (state,revision) ON public."GovernedModelVersion" TO '+executor,
- 'GRANT INSERT ON public."GovernedModelEvent" TO '+executor,
- 'GRANT UPDATE (state,revision) ON public."GovernedModelVersion" TO '+executor,
- 'GRANT INSERT ON public."GovernedModelEvent" TO '+executor,
- 'GRANT UPDATE ("readAt") ON public."NotificationRecord" TO '+executor,
- 'GRANT INSERT ON public."AuditEvent" TO '+executor,
- 'CREATE POLICY keic_pool_intake_read ON public."ImportBatch" FOR SELECT TO '+executor+' USING (synthetic)',
- 'ALTER TABLE public."NotificationRecord" ENABLE ROW LEVEL SECURITY',
- 'CREATE POLICY keic_pool_notification_scope ON public."NotificationRecord" FOR ALL TO '+executor+' USING (channel=\'IN_APP\') WITH CHECK (channel=\'IN_APP\')',
- 'CREATE POLICY keic_api_notification_scope ON public."NotificationRecord" FOR ALL TO keic_api_synthetic USING (true) WITH CHECK (true)',
- 'GRANT CREATE ON SCHEMA keic_reporting TO keic_report_executor,'+executor,
- workflowScopeSql,'REVOKE ALL ON FUNCTION '+workflowScopeSignature+' FROM PUBLIC',
- 'ALTER FUNCTION '+workflowScopeSignature+' OWNER TO '+executor,
- workflowScopeSql,'REVOKE ALL ON FUNCTION '+workflowScopeSignature+' FROM PUBLIC',
- 'ALTER FUNCTION '+workflowScopeSignature+' OWNER TO '+executor,
- innerSql,'REVOKE ALL ON FUNCTION '+inner+' FROM PUBLIC',
- 'ALTER FUNCTION '+inner+' OWNER TO keic_report_executor',
- 'GRANT EXECUTE ON FUNCTION '+inner+' TO '+executor,
- commandSql,'REVOKE ALL ON FUNCTION '+publicSignature+' FROM PUBLIC',
- 'ALTER FUNCTION '+publicSignature+' OWNER TO '+executor,
- 'REVOKE CREATE ON SCHEMA keic_reporting FROM keic_report_executor,'+executor,
- 'GRANT USAGE ON SCHEMA keic_reporting TO '+role,
- 'GRANT EXECUTE ON FUNCTION '+publicSignature+' TO '+role
-];
-module.exports={role,executor,statements,publicSignature};
- OR coalesce(args->>'expectedRevision','') !~ '^[0-2]
-  SELECT coalesce(jsonb_agg(to_jsonb(n) ORDER BY n."createdAt" DESC,n.id),'[]'::jsonb) INTO result FROM
-   (SELECT id,"templateCode",state::text,"createdAt","deliveredAt","readAt" FROM public."NotificationRecord" WHERE "recipientId"=actor AND channel='IN_APP' ORDER BY "createdAt" DESC,id LIMIT 100) n;
- WHEN 'notifications.ack' THEN
-  IF args->>'id' IS NULL THEN RAISE EXCEPTION 'Command not authorised' USING ERRCODE='42501'; END IF;
-  UPDATE public."NotificationRecord" SET "readAt"=clock_timestamp() WHERE id=args->>'id' AND "recipientId"=actor AND channel='IN_APP' AND state='DELIVERED' AND "readAt" IS NULL;
-  GET DIAGNOSTICS changed=ROW_COUNT;
-  IF NOT EXISTS(SELECT 1 FROM public."NotificationRecord" WHERE id=args->>'id' AND "recipientId"=actor AND channel='IN_APP' AND state='DELIVERED') THEN RAISE EXCEPTION 'Command not authorised' USING ERRCODE='42501'; END IF;
-  result:=jsonb_build_object('acknowledged',true,'changed',changed=1);
- WHEN 'intake.own_status' THEN
-  SELECT jsonb_build_object('id',b.id,'state',b.state::text,'createdAt',b."createdAt",'domain',b.domain::text,'purpose',b.purpose) INTO result FROM public."ImportBatch" b WHERE b.id=args->>'id' AND b."submittedBy"=actor AND b.synthetic;
-  IF result IS NULL THEN RAISE EXCEPTION 'Command not authorised' USING ERRCODE='42501'; END IF;
- ELSE RAISE EXCEPTION 'Command not authorised' USING ERRCODE='42501';
- END CASE;
- INSERT INTO public."AuditEvent"(id,actor,action,target,detail) VALUES (gen_random_uuid()::text,actor,'pooled.'||action,coalesce(args->>'id',args->>'schoolId',actor),jsonb_build_object('requestId',c->>'requestId'));
- RETURN result;
-END
-$body$`;
-const statements=[
- 'CREATE ROLE '+executor+' NOLOGIN NOSUPERUSER NOCREATEDB NOCREATEROLE NOINHERIT NOBYPASSRLS NOREPLICATION',
- 'CREATE SCHEMA keic_crypto','REVOKE ALL ON SCHEMA keic_crypto FROM PUBLIC',
- 'CREATE EXTENSION pgcrypto WITH SCHEMA keic_crypto',
- 'REVOKE EXECUTE ON ALL FUNCTIONS IN SCHEMA keic_crypto FROM PUBLIC',
- 'GRANT USAGE ON SCHEMA keic_crypto TO '+executor,
- 'GRANT EXECUTE ON FUNCTION keic_crypto.hmac(bytea,bytea,text) TO '+executor,
- 'CREATE TABLE keic_private.pool_signing_key (singleton boolean PRIMARY KEY CHECK(singleton),key_bytes bytea NOT NULL CHECK(octet_length(key_bytes)=32),enabled boolean NOT NULL)',
- 'REVOKE ALL ON keic_private.pool_signing_key FROM PUBLIC',
- 'GRANT USAGE ON SCHEMA public,keic_private,keic_reporting TO '+executor,
- 'GRANT SELECT ON keic_private.pool_signing_key TO '+executor,
- 'GRANT SELECT (id,active,issuer,subject) ON public."Principal" TO '+executor,
- 'GRANT SELECT ON public."ImportBatch",public."NotificationRecord",public."RoleAssignment",public."AccessRole",public."Delegation" TO '+executor,
- 'GRANT UPDATE ("readAt") ON public."NotificationRecord" TO '+executor,
- 'GRANT INSERT ON public."AuditEvent" TO '+executor,
- 'CREATE POLICY keic_pool_intake_read ON public."ImportBatch" FOR SELECT TO '+executor+' USING (synthetic)',
- 'ALTER TABLE public."NotificationRecord" ENABLE ROW LEVEL SECURITY',
- 'CREATE POLICY keic_pool_notification_scope ON public."NotificationRecord" FOR ALL TO '+executor+' USING (channel=\'IN_APP\') WITH CHECK (channel=\'IN_APP\')',
- 'CREATE POLICY keic_api_notification_scope ON public."NotificationRecord" FOR ALL TO keic_api_synthetic USING (true) WITH CHECK (true)',
- 'GRANT CREATE ON SCHEMA keic_reporting TO keic_report_executor,'+executor,
- innerSql,'REVOKE ALL ON FUNCTION '+inner+' FROM PUBLIC',
- 'ALTER FUNCTION '+inner+' OWNER TO keic_report_executor',
- 'GRANT EXECUTE ON FUNCTION '+inner+' TO '+executor,
- commandSql,'REVOKE ALL ON FUNCTION '+publicSignature+' FROM PUBLIC',
- 'ALTER FUNCTION '+publicSignature+' OWNER TO '+executor,
- 'REVOKE CREATE ON SCHEMA keic_reporting FROM keic_report_executor,'+executor,
- 'GRANT USAGE ON SCHEMA keic_reporting TO '+role,
- 'GRANT EXECUTE ON FUNCTION '+publicSignature+' TO '+role
-];
-module.exports={role,executor,statements,publicSignature};
- THEN RAISE EXCEPTION 'Command not authorised' USING ERRCODE='42501'; END IF;
+  IF action_name IS NULL OR action_name NOT IN ('reject','suspend','retire') OR length(btrim(coalesce(args->>'rationale',''))) NOT BETWEEN 5 AND 500 OR coalesce(args->>'cardDigest','') !~ '^[a-f0-9]{64}$' OR coalesce(args->>'expectedRevision','') !~ '^[0-2]$' THEN RAISE EXCEPTION 'Command not authorised' USING ERRCODE='42501'; END IF;
   SELECT v.id,v.state,v.revision,v."cardDigest",v."authorId",e."authorId" AS evaluation_author INTO model
    FROM public."GovernedModelVersion" v JOIN public."ModelEvaluation" e ON e.id=v."evaluationId"
    WHERE v.id=args->>'id' AND e."organisationId"=org_id AND e."rootId"=args->>'rootId' AND e."periodId"=args->>'periodId' AND e.domain::text=args->>'domain' AND e.purpose=args->>'purpose';
@@ -260,7 +155,9 @@ const statements=[
  'GRANT USAGE ON SCHEMA public,keic_private,keic_reporting TO '+executor,
  'GRANT SELECT ON keic_private.pool_signing_key TO '+executor,
  'GRANT SELECT (id,active,issuer,subject) ON public."Principal" TO '+executor,
- 'GRANT SELECT ON public."ImportBatch",public."NotificationRecord",public."RoleAssignment",public."AccessRole",public."Delegation" TO '+executor,
+ 'GRANT SELECT ON public."ImportBatch",public."NotificationRecord",public."RoleAssignment",public."AccessRole",public."Delegation",public."Organisation",public."Institution",public."AcademicPeriod",public."RolePermission",public."Permission",public."DomainEntitlement",public."QaVisit",public."ReportDocument",public."ScenarioRun",public."ModelEvaluation",public."GovernedModelVersion" TO '+executor,
+ 'GRANT UPDATE (state,revision) ON public."GovernedModelVersion" TO '+executor,
+ 'GRANT INSERT ON public."GovernedModelEvent" TO '+executor,
  'GRANT UPDATE ("readAt") ON public."NotificationRecord" TO '+executor,
  'GRANT INSERT ON public."AuditEvent" TO '+executor,
  'CREATE POLICY keic_pool_intake_read ON public."ImportBatch" FOR SELECT TO '+executor+' USING (synthetic)',
@@ -268,6 +165,8 @@ const statements=[
  'CREATE POLICY keic_pool_notification_scope ON public."NotificationRecord" FOR ALL TO '+executor+' USING (channel=\'IN_APP\') WITH CHECK (channel=\'IN_APP\')',
  'CREATE POLICY keic_api_notification_scope ON public."NotificationRecord" FOR ALL TO keic_api_synthetic USING (true) WITH CHECK (true)',
  'GRANT CREATE ON SCHEMA keic_reporting TO keic_report_executor,'+executor,
+ workflowScopeSql,'REVOKE ALL ON FUNCTION '+workflowScopeSignature+' FROM PUBLIC',
+ 'ALTER FUNCTION '+workflowScopeSignature+' OWNER TO '+executor,
  innerSql,'REVOKE ALL ON FUNCTION '+inner+' FROM PUBLIC',
  'ALTER FUNCTION '+inner+' OWNER TO keic_report_executor',
  'GRANT EXECUTE ON FUNCTION '+inner+' TO '+executor,
