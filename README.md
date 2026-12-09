@@ -28,7 +28,7 @@ Geographic hierarchy: national → region → county → educational sub-county 
 
 Node.js 22+ and pnpm 9. Use a **fresh disposable PostgreSQL database**, not a hosted or existing operational database. The synthetic APIs are deliberately disabled in production.
 
-From apps/api, configure .env with the local connection, disposable synthetic flags, approved HTTPS OIDC issuer, audience and JWKS URL (see .env.example and docs/api/e12-frontend.md).
+From apps/api, configure .env with a local disposable database named keic_local (or another explicit keic_* name), matching KEIC_DISPOSABLE_DB_NAME, disposable synthetic flags, approved HTTPS OIDC issuer, audience and JWKS URL (see .env.example and docs/api/e12-frontend.md).
 
 ```sh
 pnpm install

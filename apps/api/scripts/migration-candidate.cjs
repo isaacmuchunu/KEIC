@@ -1,0 +1,28 @@
+// Reproduce the reviewed synthetic baseline byte-for-byte; never change its manifest to bypass a mismatch.
+const {spawnSync}=require('node:child_process');
+const {readFileSync,writeFileSync,mkdirSync,existsSync}=require('node:fs');
+const {createHash}=require('node:crypto');
+const path=require('node:path');
+const base=path.join('prisma','baseline','20261208000000_initial');
+const manifest=JSON.parse(readFileSync(path.join(base,'manifest.json'),'utf8'));
+const hash=b=>createHash('sha256').update(b).digest('hex');
+function migrationCandidate(){
+ if(require('prisma/package.json').version!==manifest.prismaVersion)throw Error('Prisma baseline version mismatch');
+ const schema=path.join(base,'schema.prisma');
+ // Until a subsequent reviewed migration is introduced, reject untracked schema/constraint drift.
+ for(const p of ['schema.prisma',...manifest.constraintOrder.map(n=>'constraints/'+n+'.sql')]){
+  if(!readFileSync(path.join(base,p)).equals(readFileSync(path.join('prisma',p))))throw Error('Untracked schema change; append a reviewed migration: '+p);
+ }
+ const r=spawnSync(process.execPath,[require.resolve('prisma/build/index.js'),'migrate','diff','--from-empty','--to-schema-datamodel',schema,'--script'],{encoding:'utf8',env:process.env});
+ if(r.status!==0)throw Error('Baseline generation failed');
+ const sql=r.stdout+'\n'+manifest.constraintOrder.map(n=>readFileSync(path.join(base,'constraints',n+'.sql'),'utf8')).join('\n');
+ if(hash(sql)!==manifest.candidateSha256)throw Error('Baseline migration digest mismatch');
+ return {id:manifest.id,sql,sha256:manifest.candidateSha256};
+}
+function writeCandidate(candidate){
+ const root=path.join('prisma','migrations'),dir=path.join(root,candidate.id),target=path.join(dir,'migration.sql'),lock=path.join(root,'migration_lock.toml');
+ if(existsSync(root))throw Error('Migration directory already exists; use a clean checkout, never overwrite history');
+ mkdirSync(dir,{recursive:true});writeFileSync(target,candidate.sql,{flag:'wx'});writeFileSync(lock,'provider = "postgresql"\n',{flag:'wx'});
+}
+module.exports={migrationCandidate,writeCandidate};
+if(require.main===module){try{const c=migrationCandidate();console.log(JSON.stringify({id:c.id,sha256:c.sha256,verified:true}));}catch(e){console.error(e.message);process.exitCode=1;}}

@@ -27,6 +27,7 @@ jobs:
     env:
       DATABASE_URL: postgresql://keic:ci_only@localhost:5432/keic_ci
       KEIC_DISPOSABLE_DB: 'YES'
+      KEIC_DISPOSABLE_DB_NAME: keic_ci
       KEIC_SYNTHETIC_IMPORTS: 'true'
       KEIC_SYNTHETIC_PUBLICATION: 'true'
       KEIC_SYNTHETIC_WORKER: 'true'
@@ -48,6 +49,7 @@ jobs:
       - run: pnpm prisma:generate
       - run: pnpm test
       - run: pnpm db:capabilities
+      - run: pnpm db:baseline
       - run: pnpm db:verify
       - run: pnpm db:seed
       - run: node --test test/db-integration.cjs

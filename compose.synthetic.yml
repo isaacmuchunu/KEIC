@@ -5,6 +5,7 @@ x-api-env: &api-env
   DATABASE_URL: postgresql://keic:${KEIC_DB_PASSWORD:?Set a URL-safe disposable database password}@db:5432/keic_synthetic
   PORT: "3000"
   KEIC_DISPOSABLE_DB: "YES"
+  KEIC_DISPOSABLE_DB_NAME: keic_synthetic
   KEIC_SYNTHETIC_IMPORTS: "true"
   KEIC_SYNTHETIC_PUBLICATION: "true"
   KEIC_SYNTHETIC_WORKER: "true"

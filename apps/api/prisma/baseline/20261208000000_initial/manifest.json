@@ -1,0 +1,19 @@
+{
+  "id": "20261208000000_initial",
+  "prismaVersion": "6.19.0",
+  "sourceCommit": "b938cdfe2511d84847c80c194dd28ab1ae28cd7d",
+  "backendRunId": "48268359917",
+  "candidateSha256": "2cc5fff95c9dafd45eb024550c0d2b31739bec4873b243ea83f001e06b7fc243",
+  "constraintOrder": [
+    "foundation",
+    "intelligence",
+    "decision-support",
+    "runtime-security",
+    "publication",
+    "qa",
+    "reporting",
+    "scenario",
+    "model-governance",
+    "intake"
+  ]
+}

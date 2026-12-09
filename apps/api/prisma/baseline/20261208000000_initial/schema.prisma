@@ -1,0 +1,1292 @@
+generator client {
+  provider = "prisma-client-js"
+}
+datasource db {
+  provider = "postgresql"
+  url = env("DATABASE_URL")
+}
+enum Tier {
+  NATIONAL
+  REGION
+  COUNTY
+  SUBCOUNTY
+  INSTITUTION
+}
+enum Domain {
+  WORKFORCE
+  LEARNERS
+  LEARNING
+  INFRASTRUCTURE
+  ICT
+}
+enum Level {
+  PRE_PRIMARY
+  PRIMARY
+  JUNIOR
+  SENIOR
+  SNE
+}
+enum Quality {
+  DRAFT
+  VALIDATED
+  QUARANTINED
+}
+enum CaseState {
+  OPEN
+  REVIEWED
+  PROPOSED
+  APPROVED
+  IMPLEMENTED
+  VERIFIED
+  REJECTED
+}
+model Organisation {
+  id String @id @default(uuid())
+  code String @unique
+  name String
+  grants Grant[]
+  assignments RoleAssignment[]
+  roles AccessRole[]
+}
+model Jurisdiction {
+  id String @id @default(uuid())
+  code String @unique
+  name String
+  tier Tier
+  parentId String?
+  parent Jurisdiction? @relation("Hierarchy", fields:[parentId], references:[id])
+  children Jurisdiction[] @relation("Hierarchy")
+  geometry Json?
+  geometrySource String?
+  geometryVerified Boolean @default(false)
+  institutions Institution[]
+  grants Grant[]
+  assignments RoleAssignment[]
+  parentLinks JurisdictionRelationship[] @relation("ChildJurisdiction")
+  childLinks JurisdictionRelationship[] @relation("ParentJurisdiction")
+  boundaries JurisdictionGeometryVersion[]
+  memberships InstitutionJurisdictionMembership[]
+  crosswalks JurisdictionCrosswalk[]
+  indicatorSnapshots AnalyticalSnapshot[]
+  riskCases RiskCase[]
+}
+model Institution {
+  id String @id @default(uuid())
+  code String @unique
+  name String
+  jurisdictionId String
+  jurisdiction Jurisdiction @relation(fields:[jurisdictionId], references:[id])
+  level Level
+  indicators Indicator[]
+  assignments RoleAssignment[]
+  identifiers InstitutionIdentifier[]
+  offeredLevels InstitutionLevel[]
+  memberships InstitutionJurisdictionMembership[]
+  facts FactRevision[]
+  riskCases RiskCase[]
+  analyticalSnapshots AnalyticalSnapshot[]
+  @@index([jurisdictionId])
+}
+model Principal {
+  id String @id @default(uuid())
+  subject String @unique // Legacy scaffold; remove uniqueness after issuer-aware API cutover
+  issuer String @default("legacy-unconfigured")
+  active Boolean @default(true)
+  grants Grant[]
+  assignments RoleAssignment[]
+  ownedCases RiskCase[] @relation("CaseOwner")
+  proposedVersions InterventionProposal[]
+  decisions InterventionDecision[]
+  assignmentsReceived InterventionTask[]
+  verifications OutcomeVerification[]
+  notifications NotificationRecord[]
+  riskFeedback RiskEvaluationFeedback[]
+  @@unique([issuer, subject])
+}
+model Grant {
+  id String @id @default(uuid())
+  principalId String
+  principal Principal @relation(fields:[principalId], references:[id])
+  organisationId String
+  organisation Organisation @relation(fields:[organisationId], references:[id])
+  jurisdictionId String
+  jurisdiction Jurisdiction @relation(fields:[jurisdictionId], references:[id])
+  role String
+  domain Domain
+  permission String
+  purpose String
+  validFrom DateTime
+  validUntil DateTime?
+  @@index([principalId, permission, domain])
+}
+model SourceSnapshot {
+  id String @id @default(uuid())
+  source String
+  externalRef String
+  observedAt DateTime
+  importedAt DateTime @default(now())
+  quality Quality @default(DRAFT)
+  synthetic Boolean @default(true)
+  indicators Indicator[]
+  @@unique([source,externalRef])
+}
+model Indicator {
+  id String @id @default(uuid())
+  institutionId String
+  institution Institution @relation(fields:[institutionId], references:[id])
+  snapshotId String
+  snapshot SourceSnapshot @relation(fields:[snapshotId], references:[id])
+  domain Domain
+  metric String
+  year Int
+  term Int
+  numerator Int
+  denominator Int?
+  quality Quality @default(DRAFT)
+  cases AlertCase[]
+  @@unique([institutionId,domain,metric,year,term,snapshotId])
+  @@index([domain,metric,year,term])
+}
+model AlertCase {
+  id String @id @default(uuid())
+  indicatorId String
+  indicator Indicator @relation(fields:[indicatorId], references:[id])
+  ruleVersion String
+  threshold Float
+  observed Float
+  state CaseState @default(OPEN)
+  owner String?
+  reviewer String?
+  rationale String?
+  updatedAt DateTime @updatedAt
+  @@unique([indicatorId,ruleVersion])
+}
+model AuditEvent {
+  id String @id @default(uuid())
+  actor String
+  action String
+  target String
+  detail Json
+  createdAt DateTime @default(now())
+  @@index([actor,createdAt])
+}
+
+enum Sensitivity {
+  PUBLIC
+  INTERNAL
+  RESTRICTED
+  HIGHLY_RESTRICTED
+}
+enum GeometryStatus {
+  PROVISIONAL
+  VERIFIED
+  REJECTED
+}
+model AccessRole {
+  id String @id @default(uuid())
+  organisationId String
+  organisation Organisation @relation(fields: [organisationId], references: [id], onDelete: Restrict)
+  code String
+  name String
+  version Int @default(1)
+  permissions RolePermission[]
+  assignments RoleAssignment[]
+  @@unique([organisationId, code, version])
+}
+model Permission {
+  id String @id @default(uuid())
+  code String @unique
+  description String
+  roles RolePermission[]
+}
+model RolePermission {
+  roleId String
+  permissionId String
+  role AccessRole @relation(fields: [roleId], references: [id], onDelete: Restrict)
+  permission Permission @relation(fields: [permissionId], references: [id], onDelete: Restrict)
+  @@id([roleId, permissionId])
+}
+model RoleAssignment {
+  id String @id @default(uuid())
+  principalId String
+  organisationId String
+  roleId String
+  jurisdictionId String?
+  institutionId String?
+  principal Principal @relation(fields: [principalId], references: [id], onDelete: Restrict)
+  organisation Organisation @relation(fields: [organisationId], references: [id], onDelete: Restrict)
+  role AccessRole @relation(fields: [roleId], references: [id], onDelete: Restrict)
+  jurisdiction Jurisdiction? @relation(fields: [jurisdictionId], references: [id], onDelete: Restrict)
+  institution Institution? @relation(fields: [institutionId], references: [id], onDelete: Restrict)
+  authorityScheme String
+  validFrom DateTime
+  validUntil DateTime?
+  revokedAt DateTime?
+  grantedBy String
+  entitlements DomainEntitlement[]
+  approvalAuthorities ApprovalAuthority[]
+  delegations Delegation[] @relation("Delegator")
+  receivedDelegations Delegation[] @relation("Delegate")
+  @@index([principalId, validFrom, validUntil])
+}
+model DomainEntitlement {
+  id String @id @default(uuid())
+  assignmentId String
+  assignment RoleAssignment @relation(fields: [assignmentId], references: [id], onDelete: Restrict)
+  domain Domain
+  purpose String
+  sensitivity Sensitivity
+  @@unique([assignmentId, domain, purpose, sensitivity])
+}
+model ApprovalAuthority {
+  id String @id @default(uuid())
+  assignmentId String
+  assignment RoleAssignment @relation(fields: [assignmentId], references: [id], onDelete: Restrict)
+  category String
+  action String
+  monetaryLimit Decimal? @db.Decimal(18, 2)
+  validFrom DateTime
+  validUntil DateTime?
+  decisions InterventionDecision[]
+  @@index([assignmentId, category, action])
+}
+model Delegation {
+  id String @id @default(uuid())
+  fromAssignmentId String
+  toAssignmentId String
+  fromAssignment RoleAssignment @relation("Delegator", fields: [fromAssignmentId], references: [id], onDelete: Restrict)
+  toAssignment RoleAssignment @relation("Delegate", fields: [toAssignmentId], references: [id], onDelete: Restrict)
+  validFrom DateTime
+  validUntil DateTime
+  revokedAt DateTime?
+}
+model JurisdictionRelationship {
+  id String @id @default(uuid())
+  parentId String
+  childId String
+  parent Jurisdiction @relation("ParentJurisdiction", fields: [parentId], references: [id], onDelete: Restrict)
+  child Jurisdiction @relation("ChildJurisdiction", fields: [childId], references: [id], onDelete: Restrict)
+  authorityScheme String
+  validFrom DateTime
+  validUntil DateTime?
+  sourceRef String
+  @@unique([childId, authorityScheme, validFrom])
+  @@index([parentId, authorityScheme, validFrom])
+}
+model JurisdictionGeometryVersion {
+  id String @id @default(uuid())
+  jurisdictionId String
+  jurisdiction Jurisdiction @relation(fields: [jurisdictionId], references: [id], onDelete: Restrict)
+  version Int
+  geojson Json
+  sourceRef String
+  checksum String
+  status GeometryStatus @default(PROVISIONAL)
+  proxy Boolean @default(true)
+  validFrom DateTime
+  validUntil DateTime?
+  @@unique([jurisdictionId, version])
+}
+model AdministrativeBoundary {
+  id String @id @default(uuid())
+  source String
+  externalCode String
+  version String
+  geojson Json
+  checksum String
+  crosswalks JurisdictionCrosswalk[]
+  @@unique([source, externalCode, version])
+}
+model JurisdictionCrosswalk {
+  id String @id @default(uuid())
+  jurisdictionId String
+  boundaryId String
+  jurisdiction Jurisdiction @relation(fields: [jurisdictionId], references: [id], onDelete: Restrict)
+  boundary AdministrativeBoundary @relation(fields: [boundaryId], references: [id], onDelete: Restrict)
+  method String
+  status GeometryStatus @default(PROVISIONAL)
+  approvedBy String?
+  validFrom DateTime
+  validUntil DateTime?
+  @@unique([jurisdictionId, boundaryId, validFrom])
+}
+model InstitutionIdentifier {
+  id String @id @default(uuid())
+  institutionId String
+  institution Institution @relation(fields: [institutionId], references: [id], onDelete: Restrict)
+  source String
+  externalCode String
+  validFrom DateTime
+  validUntil DateTime?
+  @@unique([source, externalCode, validFrom])
+  @@index([institutionId])
+}
+model InstitutionLevel {
+  id String @id @default(uuid())
+  institutionId String
+  institution Institution @relation(fields: [institutionId], references: [id], onDelete: Restrict)
+  level Level
+  validFrom DateTime
+  validUntil DateTime?
+  @@unique([institutionId, level, validFrom])
+}
+model InstitutionJurisdictionMembership {
+  id String @id @default(uuid())
+  institutionId String
+  jurisdictionId String
+  institution Institution @relation(fields: [institutionId], references: [id], onDelete: Restrict)
+  jurisdiction Jurisdiction @relation(fields: [jurisdictionId], references: [id], onDelete: Restrict)
+  authorityScheme String
+  sourceRef String
+  validFrom DateTime
+  validUntil DateTime?
+  @@unique([institutionId, authorityScheme, validFrom])
+  @@index([jurisdictionId, authorityScheme, validFrom])
+}
+model CurriculumVersion {
+  id String @id @default(uuid())
+  code String @unique
+  name String
+  sourceRef String
+  validFrom DateTime
+  validUntil DateTime?
+  grades GradeReference[]
+  learningAreas LearningAreaReference[]
+  periods AcademicPeriod[]
+  pathways SeniorPathwayReference[]
+}
+model AcademicPeriod {
+  id String @id @default(uuid())
+  code String @unique
+  year Int
+  term Int
+  startsAt DateTime
+  endsAt DateTime
+  curriculumId String
+  curriculum CurriculumVersion @relation(fields: [curriculumId], references: [id], onDelete: Restrict)
+  facts FactRevision[]
+  indicatorSnapshots AnalyticalSnapshot[]
+  riskCases RiskCase[]
+  @@unique([year, term, curriculumId])
+}
+model GradeReference {
+  id String @id @default(uuid())
+  curriculumId String
+  curriculum CurriculumVersion @relation(fields: [curriculumId], references: [id], onDelete: Restrict)
+  code String
+  level Level
+  sequence Int
+  @@unique([curriculumId, code])
+}
+model LearningAreaReference {
+  id String @id @default(uuid())
+  curriculumId String
+  curriculum CurriculumVersion @relation(fields: [curriculumId], references: [id], onDelete: Restrict)
+  code String
+  name String
+  @@unique([curriculumId, code])
+}
+model SeniorPathwayReference {
+  id String @id @default(uuid())
+  curriculumId String
+  curriculum CurriculumVersion @relation(fields: [curriculumId], references: [id], onDelete: Restrict)
+  code String
+  name String
+  @@unique([curriculumId, code])
+}
+
+enum PublicationState {
+  DRAFT
+  VALIDATED
+  APPROVED
+  PUBLISHED
+  REJECTED
+  QUARANTINED
+}
+enum BatchState {
+  RECEIVED
+  VALIDATING
+  REVIEW_REQUIRED
+  VALIDATED
+  APPROVED
+  PUBLISHED
+  REJECTED
+}
+enum IssueState {
+  OPEN
+  RESOLVED
+  REJECTED
+}
+enum CalculationType {
+  SUM
+  RATIO
+  CHANGE_RATE
+  WEIGHTED_MEAN
+  DISTINCT_COUNT
+  POSITIVE_GAP
+}
+model DataSource {
+  id String @id @default(uuid())
+  code String @unique
+  name String
+  ownerRef String
+  sensitivity Sensitivity
+  allowedPurposes String[]
+  domains Domain[]
+  usageTerms String
+  intakeChannel String @default("LEGACY_SYNTHETIC")
+  submitterOrgCode String?
+  identifierScheme String?
+  refreshHours Int?
+  enabled Boolean @default(false)
+  contracts SourceContract[]
+  batches ImportBatch[]
+}
+model SourceContract {
+  id String @id @default(uuid())
+  sourceId String
+  source DataSource @relation(fields: [sourceId], references: [id], onDelete: Restrict)
+  version Int
+  schema Json
+  fieldClassification Json
+  precedence Int
+  approvedBy String?
+  validFrom DateTime
+  validUntil DateTime?
+  batches ImportBatch[]
+  @@unique([sourceId, version])
+  @@unique([id, sourceId])
+}
+model ImportBatch {
+  id String @id @default(uuid())
+  sourceId String
+  contractId String
+  source DataSource @relation(fields: [sourceId], references: [id], onDelete: Restrict)
+  contract SourceContract @relation(fields: [contractId, sourceId], references: [id, sourceId], onDelete: Restrict)
+  idempotencyKey String
+  artifactHash String
+  artifactRef String
+  uploadHash String?
+  uploadFormat String?
+  uploadTemplate String?
+  parserVersion String?
+  synthetic Boolean @default(true)
+  state BatchState @default(RECEIVED)
+  submittedBy String
+  domain Domain @default(LEARNERS)
+  purpose String @default("UNRESOLVED")
+  createdAt DateTime @default(now())
+  approvedBy String?
+  approvedAt DateTime?
+  records RawImportRecord[]
+  issues ValidationIssue[]
+  snapshots GovernedSnapshot[]
+  replacementCorrection CorrectionRequest?
+  @@unique([sourceId, idempotencyKey])
+  @@index([sourceId, artifactHash])
+}
+model RawImportRecord {
+  id String @id @default(uuid())
+  batchId String
+  batch ImportBatch @relation(fields: [batchId], references: [id], onDelete: Restrict)
+  rowNumber Int
+  externalRef String?
+  payload Json
+  payloadHash String
+  issues ValidationIssue[]
+  facts FactRevision[]
+  @@unique([batchId, rowNumber])
+  @@unique([id, batchId])
+}
+model ValidationIssue {
+  id String @id @default(uuid())
+  batchId String
+  rawRecordId String?
+  batch ImportBatch @relation(fields: [batchId], references: [id], onDelete: Restrict)
+  rawRecord RawImportRecord? @relation(fields: [rawRecordId, batchId], references: [id, batchId], onDelete: Restrict)
+  ruleCode String
+  ruleVersion Int
+  reasonCode String
+  severity String
+  state IssueState @default(OPEN)
+  createdAt DateTime @default(now())
+  resolvedBy String?
+  resolvedAt DateTime?
+  resolution String?
+  corrections CorrectionRequest[]
+  @@index([batchId, state])
+}
+model GovernedSnapshot {
+  id String @id @default(uuid())
+  batchId String
+  batch ImportBatch @relation(fields: [batchId], references: [id], onDelete: Restrict)
+  externalRef String
+  observedAt DateTime
+  importedAt DateTime @default(now())
+  state PublicationState @default(DRAFT)
+  transformVersion String
+  facts FactRevision[]
+  @@unique([batchId, externalRef])
+  @@unique([id, batchId])
+}
+model FactRevision {
+  id String @id @default(uuid())
+  logicalKey String
+  revision Int
+  domain Domain
+  institutionId String
+  institution Institution @relation(fields: [institutionId], references: [id], onDelete: Restrict)
+  periodId String
+  period AcademicPeriod @relation(fields: [periodId], references: [id], onDelete: Restrict)
+  batchId String
+  snapshotId String
+  snapshot GovernedSnapshot @relation(fields: [snapshotId, batchId], references: [id, batchId], onDelete: Restrict)
+  rawRecordId String
+  rawRecord RawImportRecord @relation(fields: [rawRecordId, batchId], references: [id, batchId], onDelete: Restrict)
+  dimensionKey String
+  supersedesId String? @unique
+  supersedes FactRevision? @relation("FactHistory", fields: [supersedesId], references: [id], onDelete: Restrict)
+  successor FactRevision? @relation("FactHistory")
+  state PublicationState @default(DRAFT)
+  recordedAt DateTime @default(now())
+  enrolment EnrolmentFact?
+  attendance AttendanceFact?
+  transition TransitionFact?
+  workforce WorkforceFact?
+  competency CompetencyFact?
+  facility FacilityFact?
+  ict ICTAssetFact?
+  connectivity ConnectivityFact?
+  publicationEntries PublicationEntry[]
+  lineage AnalyticalLineage[]
+  correctionRequests CorrectionRequest[]
+  @@unique([logicalKey, revision])
+  @@unique([id, logicalKey])
+  @@index([institutionId, periodId, domain])
+}
+model CorrectionRequest {
+  id String @id @default(uuid())
+  issueId String?
+  issue ValidationIssue? @relation(fields: [issueId], references: [id], onDelete: Restrict)
+  factId String?
+  fact FactRevision? @relation(fields: [factId], references: [id], onDelete: Restrict)
+  replacementBatchId String? @unique
+  replacementBatch ImportBatch? @relation(fields: [replacementBatchId], references: [id], onDelete: Restrict)
+  requestedBy String
+  reason String
+  proposedChange Json
+  state IssueState @default(OPEN)
+  createdAt DateTime @default(now())
+  decidedBy String?
+  decidedAt DateTime?
+  decisionReason String?
+}
+model DataPublication {
+  id String @id @default(uuid())
+  version Int @unique
+  createdAt DateTime @default(now())
+  publishedBy String
+  synthetic Boolean @default(true)
+  entries PublicationEntry[]
+  indicators AnalyticalSnapshot[]
+}
+model PublicationEntry {
+  publicationId String
+  logicalKey String
+  factId String
+  publication DataPublication @relation(fields: [publicationId], references: [id], onDelete: Restrict)
+  fact FactRevision @relation(fields: [factId, logicalKey], references: [id, logicalKey], onDelete: Restrict)
+  @@id([publicationId, logicalKey])
+}
+model EnrolmentFact {
+  factId String @id
+  fact FactRevision @relation(fields: [factId], references: [id], onDelete: Restrict)
+  level Level
+  gradeCode String
+  sexCode String
+  count Int
+}
+model AttendanceFact {
+  factId String @id
+  fact FactRevision @relation(fields: [factId], references: [id], onDelete: Restrict)
+  gradeCode String
+  attendedDays Int
+  expectedDays Int
+}
+model TransitionFact {
+  factId String @id
+  fact FactRevision @relation(fields: [factId], references: [id], onDelete: Restrict)
+  originGradeCode String
+  destinationLevel Level
+  eligible Int
+  confirmed Int
+  unresolved Int
+}
+model WorkforceFact {
+  factId String @id
+  fact FactRevision @relation(fields: [factId], references: [id], onDelete: Restrict)
+  staffCategory String
+  learningAreaCode String?
+  measureUnit String
+  deployed Decimal @db.Decimal(14, 4)
+  required Decimal @db.Decimal(14, 4)
+}
+model CompetencyFact {
+  factId String @id
+  fact FactRevision @relation(fields: [factId], references: [id], onDelete: Restrict)
+  assessmentCode String
+  instrumentVersion String
+  gradeCode String
+  learningAreaCode String
+  competencyCode String
+  assessed Int
+  attained Int
+}
+model FacilityFact {
+  factId String @id
+  fact FactRevision @relation(fields: [factId], references: [id], onDelete: Restrict)
+  category String
+  total Int
+  usable Int
+  capacity Int?
+  occupancy Int?
+}
+model ICTAssetFact {
+  factId String @id
+  fact FactRevision @relation(fields: [factId], references: [id], onDelete: Restrict)
+  assetCategory String
+  inventory Int
+  operational Int
+  faulty Int
+}
+model ConnectivityFact {
+  factId String @id
+  fact FactRevision @relation(fields: [factId], references: [id], onDelete: Restrict)
+  connected Boolean?
+  bandwidthMbps Decimal? @db.Decimal(12, 3)
+  availableMinutes Int?
+  observedMinutes Int?
+}
+model IndicatorDefinition {
+  id String @id @default(uuid())
+  code String
+  version Int
+  domain Domain
+  calculation CalculationType
+  unit String
+  grain String
+  allowedDimensions String[]
+  formula Json
+  minCoverage Decimal? @db.Decimal(5, 2)
+  minCohort Int?
+  state PublicationState @default(DRAFT)
+  effectiveFrom DateTime
+  effectiveUntil DateTime?
+  approvedBy String?
+  snapshots AnalyticalSnapshot[]
+  rules RiskRuleVersion[]
+  @@unique([code, version])
+}
+model AnalyticalSnapshot {
+  id String @id @default(uuid())
+  definitionId String
+  definition IndicatorDefinition @relation(fields: [definitionId], references: [id], onDelete: Restrict)
+  publicationId String
+  publication DataPublication @relation(fields: [publicationId], references: [id], onDelete: Restrict)
+  jurisdictionId String
+  jurisdiction Jurisdiction @relation(fields: [jurisdictionId], references: [id], onDelete: Restrict)
+  periodId String
+  period AcademicPeriod @relation(fields: [periodId], references: [id], onDelete: Restrict)
+  dimensionKey String
+  numerator Decimal? @db.Decimal(24, 6)
+  denominator Decimal? @db.Decimal(24, 6)
+  value Decimal? @db.Decimal(24, 6)
+  reportingCount Int
+  expectedCount Int
+  suppressed Boolean @default(false)
+  unavailableReason String?
+  calculatedAt DateTime @default(now())
+  lineage AnalyticalLineage[]
+  evaluations RiskEvaluation[]
+  baselines OutcomeVerification[] @relation("OutcomeBaseline")
+  followups OutcomeVerification[] @relation("OutcomeFollowup")
+  institutionId String?
+  institution Institution? @relation(fields: [institutionId], references: [id], onDelete: Restrict)
+  scopeKey String @default("LEGACY_UNRESOLVED")
+  purpose String @default("UNRESOLVED")
+  resultMetadata Json?
+  @@unique([definitionId, publicationId, scopeKey, periodId, dimensionKey, purpose])
+}
+model AnalyticalLineage {
+  indicatorId String
+  factId String
+  indicator AnalyticalSnapshot @relation(fields: [indicatorId], references: [id], onDelete: Restrict)
+  fact FactRevision @relation(fields: [factId], references: [id], onDelete: Restrict)
+  transformVersion String
+  @@id([indicatorId, factId])
+}
+
+enum RuleState {
+  DRAFT
+  APPROVED
+  RETIRED
+}
+enum ComparisonOperator {
+  LT
+  LTE
+  GT
+  GTE
+  EQ
+}
+enum RiskSeverity {
+  LOW
+  MEDIUM
+  HIGH
+  CRITICAL
+}
+enum EvaluationResult {
+  BREACH
+  CLEAR
+  INSUFFICIENT_DATA
+  SUPPRESSED
+}
+enum RiskCaseState {
+  OPEN
+  ACKNOWLEDGED
+  UNDER_REVIEW
+  VERIFIED
+  DISMISSED
+  RESOLVED
+  CLOSED
+}
+enum InterventionState {
+  DRAFT
+  SUBMITTED
+  UNDER_REVIEW
+  REVISION_REQUIRED
+  REJECTED
+  APPROVED
+  ASSIGNED
+  IN_PROGRESS
+  AWAITING_VERIFICATION
+  VERIFIED
+  CLOSED
+  CANCELLED
+}
+enum DecisionKind {
+  APPROVE
+  REJECT
+  REQUEST_REVISION
+}
+enum TaskState {
+  PENDING
+  IN_PROGRESS
+  COMPLETED
+  CANCELLED
+}
+enum VerificationResult {
+  ACCEPTED
+  REJECTED
+  INCONCLUSIVE
+}
+enum DeliveryState {
+  PENDING
+  PROCESSING
+  DELIVERED
+  FAILED
+  DEAD_LETTER
+}
+model RiskRule {
+  id String @id @default(uuid())
+  code String @unique
+  name String
+  domain Domain
+  scopeKey String @default("UNRESOLVED")
+  purpose String @default("UNRESOLVED")
+  versions RiskRuleVersion[]
+  cases RiskCase[]
+}
+model RiskRuleVersion {
+  id String @id @default(uuid())
+  ruleId String
+  rule RiskRule @relation(fields: [ruleId], references: [id], onDelete: Restrict)
+  version Int
+  definitionId String
+  definition IndicatorDefinition @relation(fields: [definitionId], references: [id], onDelete: Restrict)
+  dimensionKey String @default("{}")
+  createdBy String @default("UNRESOLVED")
+  approvalRationale String?
+  operator ComparisonOperator
+  threshold Decimal @db.Decimal(24, 6)
+  minimumCoverage Decimal @db.Decimal(5, 2)
+  maxAgeHours Int?
+  severity RiskSeverity
+  state RuleState @default(DRAFT)
+  effectiveFrom DateTime
+  effectiveUntil DateTime?
+  approvedBy String?
+  approvedAt DateTime?
+  evaluations RiskEvaluation[]
+  @@unique([ruleId, version])
+}
+model RiskEvaluation {
+  id String @id @default(uuid())
+  ruleVersionId String
+  ruleVersion RiskRuleVersion @relation(fields: [ruleVersionId], references: [id], onDelete: Restrict)
+  indicatorId String
+  indicator AnalyticalSnapshot @relation(fields: [indicatorId], references: [id], onDelete: Restrict)
+  result EvaluationResult
+  observedValue Decimal? @db.Decimal(24, 6)
+  coverage Decimal? @db.Decimal(5, 2)
+  explanation String
+  detectionMethod String @default("DETERMINISTIC_THRESHOLD")
+  confidenceLabel String?
+  evaluatedAt DateTime @default(now())
+  evaluatedBy String @default("UNRESOLVED")
+  feedback RiskEvaluationFeedback?
+  interventionProposals InterventionProposal[]
+  caseId String?
+  riskCase RiskCase? @relation(fields: [caseId], references: [id], onDelete: Restrict)
+  @@unique([ruleVersionId, indicatorId])
+  @@index([caseId, evaluatedAt])
+}
+model RiskCase {
+  id String @id @default(uuid())
+  ruleId String
+  rule RiskRule @relation(fields: [ruleId], references: [id], onDelete: Restrict)
+  fingerprint String
+  jurisdictionId String
+  jurisdiction Jurisdiction @relation(fields: [jurisdictionId], references: [id], onDelete: Restrict)
+  institutionId String?
+  institution Institution? @relation(fields: [institutionId], references: [id], onDelete: Restrict)
+  dimensionKey String
+  periodId String?
+  period AcademicPeriod? @relation(fields: [periodId], references: [id], onDelete: Restrict)
+  reviewDueAt DateTime?
+  escalationLevel Int @default(0)
+  ownerId String?
+  owner Principal? @relation("CaseOwner", fields: [ownerId], references: [id], onDelete: Restrict)
+  severity RiskSeverity
+  state RiskCaseState @default(OPEN)
+  version Int @default(0)
+  openedAt DateTime @default(now())
+  updatedAt DateTime @updatedAt
+  closedAt DateTime?
+  evaluations RiskEvaluation[]
+  history RiskCaseTransition[]
+  interventions Intervention[]
+  @@index([fingerprint])
+  @@index([jurisdictionId, state, severity])
+  @@index([ownerId, state])
+}
+model RiskCaseTransition {
+  id String @id @default(uuid())
+  caseId String
+  riskCase RiskCase @relation(fields: [caseId], references: [id], onDelete: Restrict)
+  sequence Int
+  fromState RiskCaseState?
+  toState RiskCaseState
+  action String
+  actorId String
+  rationale String
+  occurredAt DateTime @default(now())
+  @@unique([caseId, sequence])
+}
+model Intervention {
+  id String @id @default(uuid())
+  caseId String
+  riskCase RiskCase @relation(fields: [caseId], references: [id], onDelete: Restrict)
+  category String
+  state InterventionState @default(DRAFT)
+  version Int @default(0)
+  deadline DateTime?
+  createdAt DateTime @default(now())
+  updatedAt DateTime @updatedAt
+  proposals InterventionProposal[]
+  history InterventionTransition[]
+  tasks InterventionTask[]
+  evidence InterventionEvidence[]
+  outcomes OutcomeVerification[]
+  @@index([caseId, state])
+}
+model InterventionProposal {
+  id String @id @default(uuid())
+  interventionId String
+  intervention Intervention @relation(fields: [interventionId], references: [id], onDelete: Restrict)
+  revision Int
+  authorId String
+  author Principal @relation(fields: [authorId], references: [id], onDelete: Restrict)
+  title String
+  rationale String
+  actionPlan Json
+  expectedOutcome String
+  evidenceEvaluationId String?
+  evidenceEvaluation RiskEvaluation? @relation(fields: [evidenceEvaluationId], references: [id], onDelete: Restrict)
+  targetValue Decimal? @db.Decimal(24, 6)
+  targetDirection String?
+  estimatedCost Decimal? @db.Decimal(18, 2)
+  currency String @default("KES")
+  createdAt DateTime @default(now())
+  decisions InterventionDecision[]
+  @@unique([interventionId, revision])
+  @@unique([id, interventionId])
+}
+model InterventionDecision {
+  id String @id @default(uuid())
+  proposalId String
+  proposal InterventionProposal @relation(fields: [proposalId], references: [id], onDelete: Restrict)
+  authorityId String
+  authority ApprovalAuthority @relation(fields: [authorityId], references: [id], onDelete: Restrict)
+  actorId String
+  actor Principal @relation(fields: [actorId], references: [id], onDelete: Restrict)
+  decision DecisionKind
+  stage String @default("TECHNICAL")
+  rationale String
+  decidedAt DateTime @default(now())
+  @@unique([proposalId, stage])
+}
+model InterventionTransition {
+  id String @id @default(uuid())
+  interventionId String
+  intervention Intervention @relation(fields: [interventionId], references: [id], onDelete: Restrict)
+  sequence Int
+  fromState InterventionState?
+  toState InterventionState
+  action String
+  actorId String
+  rationale String
+  occurredAt DateTime @default(now())
+  @@unique([interventionId, sequence])
+}
+model InterventionTask {
+  id String @id @default(uuid())
+  interventionId String
+  intervention Intervention @relation(fields: [interventionId], references: [id], onDelete: Restrict)
+  proposalId String
+  milestoneKey Int @default(0)
+  title String
+  assigneeId String
+  assignee Principal @relation(fields: [assigneeId], references: [id], onDelete: Restrict)
+  dueAt DateTime
+  state TaskState @default(PENDING)
+  completedAt DateTime?
+  version Int @default(0)
+  attempt Int @default(1)
+  evidence InterventionEvidence[]
+  @@unique([proposalId, milestoneKey])
+  @@index([assigneeId, state, dueAt])
+  @@unique([id, interventionId])
+}
+model InterventionEvidence {
+  id String @id @default(uuid())
+  interventionId String
+  intervention Intervention @relation(fields: [interventionId], references: [id], onDelete: Restrict)
+  taskId String?
+  task InterventionTask? @relation(fields: [taskId, interventionId], references: [id, interventionId], onDelete: Restrict)
+  attempt Int @default(1)
+  artifactRef String
+  artifactHash String
+  description String
+  sensitivity Sensitivity
+  submittedBy String
+  submittedAt DateTime @default(now())
+  @@index([interventionId, submittedAt])
+}
+model OutcomeVerification {
+  id String @id @default(uuid())
+  interventionId String
+  intervention Intervention @relation(fields: [interventionId], references: [id], onDelete: Restrict)
+  baselineId String
+  baseline AnalyticalSnapshot @relation("OutcomeBaseline", fields: [baselineId], references: [id], onDelete: Restrict)
+  followupId String
+  followup AnalyticalSnapshot @relation("OutcomeFollowup", fields: [followupId], references: [id], onDelete: Restrict)
+  verifierId String
+  verifier Principal @relation(fields: [verifierId], references: [id], onDelete: Restrict)
+  implementationSequence Int @default(0)
+  measurement Json?
+  result VerificationResult
+  conclusion String
+  limitations String
+  verifiedAt DateTime @default(now())
+  @@unique([interventionId, implementationSequence])
+  @@index([interventionId, verifiedAt])
+}
+model NotificationRecord {
+  id String @id @default(uuid())
+  recipientId String
+  recipient Principal @relation(fields: [recipientId], references: [id], onDelete: Restrict)
+  eventKey String
+  channel String
+  templateCode String
+  safePayload Json
+  state DeliveryState @default(PENDING)
+  createdAt DateTime @default(now())
+  deliveredAt DateTime?
+  readAt DateTime?
+  @@unique([recipientId, eventKey, channel])
+  @@index([recipientId, readAt])
+}
+model OutboxEvent {
+  id String @id @default(uuid())
+  eventType String
+  schemaVersion Int @default(1)
+  aggregateType String
+  aggregateId String
+  aggregateVersion Int
+  payload Json
+  state DeliveryState @default(PENDING)
+  attempts Int @default(0)
+  availableAt DateTime @default(now())
+  leaseUntil DateTime?
+  leaseToken String?
+  lastErrorCode String?
+  createdAt DateTime @default(now())
+  deliveredAt DateTime?
+  receipts EventReceipt[]
+  @@unique([aggregateType, aggregateId, aggregateVersion, eventType])
+  @@index([state, availableAt])
+}
+model EventReceipt {
+  eventId String
+  event OutboxEvent @relation(fields: [eventId], references: [id], onDelete: Restrict)
+  handler String
+  processedAt DateTime @default(now())
+  @@id([eventId, handler])
+}
+
+enum RiskFeedbackLabel {
+  CONDITION_PRESENT
+  CONDITION_ABSENT
+  INCONCLUSIVE
+}
+model RiskEvaluationFeedback {
+  id String @id @default(uuid())
+  evaluationId String @unique
+  evaluation RiskEvaluation @relation(fields: [evaluationId], references: [id], onDelete: Restrict)
+  reviewerId String
+  reviewer Principal @relation(fields: [reviewerId], references: [id], onDelete: Restrict)
+  label RiskFeedbackLabel
+  rationale String
+  evidenceRef String
+  reviewedAt DateTime @default(now())
+  @@index([reviewerId, reviewedAt])
+}
+
+enum QaVisitState {
+  DRAFT
+  SUBMITTED
+  ISSUED
+  PLAN_SUBMITTED
+  IMPLEMENTING
+  AWAITING_VERIFICATION
+  VERIFIED
+  CLOSED
+}
+
+model QaVisit {
+  id String @id @default(uuid())
+  organisationId String
+  institutionId String
+  periodId String
+  domain Domain
+  purpose String
+  inspectorId String
+  title String
+  visitedAt DateTime
+  state QaVisitState @default(DRAFT)
+  version Int @default(0)
+  attempt Int @default(1)
+  createdAt DateTime @default(now())
+  findings QaFinding[]
+  events QaVisitEvent[]
+  @@index([organisationId, institutionId, periodId, domain, purpose])
+}
+
+model QaFinding {
+  id String @id @default(uuid())
+  visitId String
+  visit QaVisit @relation(fields:[visitId], references:[id], onDelete: Restrict)
+  standardRef String
+  severity String
+  title String
+  observation String
+  evidenceRef String
+  evidenceHash String
+  @@index([visitId])
+}
+
+model QaVisitEvent {
+  id String @id @default(uuid())
+  visitId String
+  visit QaVisit @relation(fields:[visitId], references:[id], onDelete: Restrict)
+  sequence Int
+  attempt Int
+  actorId String
+  assignmentId String
+  action String
+  fromState QaVisitState
+  toState QaVisitState
+  rationale String
+  detail Json
+  createdAt DateTime @default(now())
+  @@unique([visitId,sequence])
+}
+
+enum ReportDocumentState {
+ DRAFT
+ SUBMITTED
+ APPROVED
+ REJECTED
+ PUBLISHED
+}
+
+model ReportDocument {
+ id String @id @default(uuid())
+ familyId String
+ revision Int
+ predecessorId String? @unique
+ predecessor ReportDocument? @relation("ReportHistory", fields:[predecessorId], references:[id], onDelete: Restrict)
+ successor ReportDocument? @relation("ReportHistory")
+ organisationId String
+ rootId String
+ periodId String
+ domain Domain
+ purpose String
+ publicationVersion Int
+ metric String
+ dimensions String
+ title String
+ template String
+ authorId String
+ state ReportDocumentState @default(DRAFT)
+ version Int @default(0)
+ payload Json
+ digest String
+ createdAt DateTime @default(now())
+ events ReportDocumentEvent[]
+ @@unique([familyId,revision])
+ @@index([organisationId,rootId,periodId,domain,purpose])
+}
+
+model ReportDocumentEvent {
+ id String @id @default(uuid())
+ documentId String
+ document ReportDocument @relation(fields:[documentId],references:[id],onDelete:Restrict)
+ sequence Int
+ actorId String
+ assignmentId String
+ action String
+ fromState ReportDocumentState
+ toState ReportDocumentState
+ rationale String
+ createdAt DateTime @default(now())
+ @@unique([documentId,sequence])
+}
+
+enum ScenarioState {
+ DRAFT
+ SUBMITTED
+ APPROVED
+ REJECTED
+}
+model ScenarioRun {
+ id String @id @default(uuid())
+ organisationId String
+ rootId String
+ periodId String
+ domain Domain
+ purpose String
+ publicationVersion Int
+ metric String
+ dimensions String
+ mode String
+ title String
+ authorId String
+ requestId String
+ inputDigest String
+ baseline Json
+ baselineDigest String
+ optimisation Json?
+ assumptions Json
+ result Json
+ resultDigest String
+ state ScenarioState @default(DRAFT)
+ version Int @default(0)
+ createdAt DateTime @default(now())
+ events ScenarioEvent[]
+ @@unique([authorId,requestId])
+ @@index([organisationId,rootId,periodId,domain,purpose])
+}
+model ScenarioEvent {
+ id String @id @default(uuid())
+ runId String
+ run ScenarioRun @relation(fields:[runId],references:[id],onDelete:Restrict)
+ sequence Int
+ actorId String
+ assignmentId String
+ action String
+ rationale String
+ createdAt DateTime @default(now())
+ @@unique([runId,sequence])
+}
+
+enum ModelEvaluationState {
+ DRAFT
+ SUBMITTED
+ APPROVED
+ REJECTED
+ SUSPENDED
+}
+model ModelEvaluation {
+ id String @id @default(uuid())
+ organisationId String
+ rootId String
+ periodId String
+ domain Domain
+ purpose String
+ title String
+ authorId String
+ requestId String
+ metric String
+ dimensions String
+ measure String
+ historyYears Int
+ policyVersion String
+ publicationVersion Int
+ evidence Json
+ evidenceDigest String
+ state ModelEvaluationState @default(DRAFT)
+ version Int @default(0)
+ createdAt DateTime @default(now())
+ events ModelEvaluationEvent[]
+ monitoring ModelMonitoringCheck[]
+ @@unique([authorId,requestId])
+ @@index([organisationId,rootId,periodId,domain,purpose])
+}
+model ModelEvaluationEvent {
+ id String @id @default(uuid())
+ evaluationId String
+ evaluation ModelEvaluation @relation(fields:[evaluationId],references:[id],onDelete:Restrict)
+ sequence Int
+ actorId String
+ assignmentId String
+ action String
+ rationale String
+ createdAt DateTime @default(now())
+ @@unique([evaluationId,sequence])
+}
+
+model ModelMonitoringCheck {
+ id String @id @default(uuid())
+ evaluationId String
+ evaluation ModelEvaluation @relation(fields:[evaluationId],references:[id],onDelete:Restrict)
+ actorId String
+ assignmentId String
+ evaluationVersion Int
+ publicationVersion Int?
+ status String
+ reason String
+ evidenceDigest String
+ createdAt DateTime @default(now())
+ @@index([evaluationId,createdAt])
+}
