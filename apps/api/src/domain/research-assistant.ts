@@ -28,3 +28,21 @@ export function researchBrief(intent:Intent,p:Profile){
  }
  return {intent,status:intent==='COMPARE'&&!p.comparison?'INSUFFICIENT_EVIDENCE':'ANSWERED',claims,evidence,limitations:['Synthetic governed publication only.','Missing measurements are not zero; partial values describe reporting institutions.','Comparisons are descriptive, not causal. No automatic operational action.'],answerDigest:evidenceDigest([intent,p.rootId,p.periodId,p.publicationVersion,p.lineageDigest,claims,evidence])};
 }
+
+type GapFinding={code:string;label:string;summary:{status:string;rate:string|null;reporting:number;expected:number;gap:string|null};comparison:{matchedInstitutions:number;previousRate:string|null;currentRate:string|null;change:string|null;persistent:boolean}|null;prerequisiteGaps:string[];recommendation:string;evidenceDigest:string};
+type GapProfile={cohort:{assessmentCode:string;instrumentVersion:string;gradeCode:string;learningAreaCode:string};threshold:number;findings:GapFinding[];lineageDigest:string;periodCode:string;previousPeriodCode:string|null;publicationVersion:number;rootId:string;periodId:string};
+export function seismographBrief(intent:Intent,p:GapProfile){
+ const evidence=p.findings.map((f,i)=>({id:'E'+(i+1),metric:f.code,label:f.label,status:f.summary.status,value:f.summary.rate,unit:'percent',reportingInstitutions:f.summary.reporting,availableInstitutions:f.summary.rate===null?0:f.summary.reporting,expectedInstitutions:f.summary.expected,periodCode:p.periodCode,publicationVersion:p.publicationVersion,dimensions:{...p.cohort,competencyCode:f.code,advisoryThreshold:String(p.threshold)},digest:f.evidenceDigest,comparison:f.comparison}));
+ const claims=evidence.map((e,i)=>{
+  const f=p.findings[i],c=f.comparison;
+  let text:string;
+  if(intent==='COMPARE')text=c&&c.previousRate!==null&&c.currentRate!==null&&c.change!==null?e.label+': '+c.previousRate+'% to '+c.currentRate+'%; change '+c.change+' percentage points across '+c.matchedInstitutions+' matched institutions.'+(c.persistent?' Both observations were below the advisory threshold.':''):e.label+': comparable change is unavailable.';
+  else if(intent==='RECOMMEND')text=e.label+': '+f.recommendation;
+  else if(intent==='EVIDENCE')text=e.label+' derives from publication '+p.publicationVersion+', '+p.periodCode+', the exact assessment cohort, and '+e.reportingInstitutions+' reporting institutions.';
+  else text=e.label+': '+(e.value===null?'insufficient evidence to disclose attainment':e.value+'% attainment; '+f.summary.gap+' percentage point gap against the '+p.threshold+'% advisory threshold')+'.';
+  const citations=[e.id,...(intent==='RECOMMEND'?f.prerequisiteGaps.flatMap(k=>evidence.filter(x=>x.metric===k).map(x=>x.id)):[])];
+  return {text,citations};
+ });
+ const status=!evidence.length||intent==='COMPARE'&&!evidence.some(e=>e.comparison?.change!=null)||intent==='SUMMARY'&&!evidence.some(e=>e.value!==null)?'INSUFFICIENT_EVIDENCE':'ANSWERED';
+ return {intent,status,claims,evidence,limitations:['Synthetic governed assessment evidence only.','Seismograph disclosure and completeness rules are preserved.','Advisory threshold and prerequisite associations are not official standards or causal diagnoses.'],answerDigest:evidenceDigest([intent,p.rootId,p.periodId,p.publicationVersion,p.lineageDigest,claims,evidence])};
+}

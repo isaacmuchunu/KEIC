@@ -1,6 +1,6 @@
 const {test}=require('node:test'),assert=require('node:assert/strict');
 const {seismograph,validateGraph}=require('../dist/domain/seismograph');
-const {researchIntent,researchBrief}=require('../dist/domain/research-assistant');
+const {researchIntent,researchBrief,seismographBrief}=require('../dist/domain/research-assistant');
 const cohort={assessmentCode:'DEMO-A',instrumentVersion:'V1',gradeCode:'G1',learningAreaCode:'MATH'};
 const graph={nodes:[{code:'A',label:'Counting',prerequisites:[]},{code:'B',label:'Addition',prerequisites:['A']},{code:'C',label:'Word problems',prerequisites:['B']}]};
 const row=(id,schoolId,competencyCode,assessed,attained)=>({id,schoolId,competencyCode,assessed,attained});
@@ -32,4 +32,13 @@ test('research claims cite only retrieved evidence, preserve partial values and 
  assert.equal(researchBrief('COMPARE',profile).status,'INSUFFICIENT_EVIDENCE');
  assert.match(researchBrief('RECOMMEND',profile).claims[0].text,/Validate reporting/);
  assert.equal(r.answerDigest,researchBrief('SUMMARY',profile).answerDigest);
+});
+
+test('research uses E20 suppression and cites both mapped prerequisite and target evidence',()=>{
+ const p={...seismograph({cohort,current,graph,threshold:70}),periodCode:'DEMO-T1',previousPeriodCode:null,publicationVersion:1,rootId:'root',periodId:'now'};
+ const r=seismographBrief('RECOMMEND',p);
+ assert.equal(r.evidence.find(e=>e.metric==='C').value,null);
+ assert.equal(r.claims.find(c=>c.text.startsWith('Addition:')).citations.length,2);
+ assert.equal(seismographBrief('COMPARE',p).status,'INSUFFICIENT_EVIDENCE');
+ assert.equal(r.answerDigest,seismographBrief('RECOMMEND',p).answerDigest);
 });

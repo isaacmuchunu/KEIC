@@ -1,5 +1,5 @@
 import {readSeismograph} from './workspace-seismograph';
-import {researchIntent,researchBrief} from './domain/research-assistant';
+import {researchIntent,researchBrief,seismographBrief} from './domain/research-assistant';
 import {profileFor} from './domain/advanced-profile';
 import {readGenome,genomeDirectory} from './workspace-schoolgenome';
 import {genomeDomains} from './domain/schoolgenome';
@@ -279,15 +279,19 @@ export class WorkspaceService{
  });}
  async research(actor:string,assignmentId:string,q:ResearchQuery){return this.run(actor,async tx=>{
   const a=(await this.assignments(tx,actor,assignmentId))[0];
-  if(!a||!can(a,q.domain,q.purpose,a.institution?'indicator:read':'indicator:geographic:read')||profileFor(q.profile)?.domain!==q.domain)throw new NotFoundException();
+  if(!a||!can(a,q.domain,q.purpose,a.institution?'indicator:read':'indicator:geographic:read')||(q.profile==='SEISMOGRAPH'?q.domain!=='LEARNING':profileFor(q.profile)?.domain!==q.domain))throw new NotFoundException();
   const scope=await this.sectionScope(tx,a,q),pub=await tx.dataPublication.findUnique({where:{version:q.publicationVersion}});
   if(!pub?.synthetic)throw new NotFoundException();
   const base={rootId:q.rootId,periodId:q.periodId,publicationVersion:q.publicationVersion,domain:q.domain,profile:q.profile,synthetic:true,engine:'DETERMINISTIC_GROUNDED_V1'};
   const intent=researchIntent(q.question);
   if(!intent){await tx.auditEvent.create({data:{actor,action:'workspace.research.abstained',target:q.rootId,detail:{assignmentId,domain:q.domain,purpose:q.purpose,periodId:q.periodId}}});return {...base,status:'UNSUPPORTED_QUESTION',intent:null,claims:[],evidence:[],limitations:['Use a supported question and explicit cohort. No free-form or external model execution.'],answerDigest:null};}
   const prior=q.previousPeriodId?await this.sectionScope(tx,a,{...q,periodId:q.previousPeriodId}):null;
-  const profile=await readAdvancedProfile(tx,q,scope.schools,prior?.schools);
-  const result=researchBrief(intent,profile);
+  let result;
+  if(q.profile==='SEISMOGRAPH'){
+   let f:Record<string,unknown>;try{f=JSON.parse(q.dimensions??'{}');if(!f||typeof f!=='object'||Array.isArray(f)||Object.keys(f).sort().join(',')!=='assessmentCode,gradeCode,instrumentVersion,learningAreaCode'||Object.values(f).some(v=>typeof v!=='string'))throw Error();}catch{throw new BadRequestException('Select exact assessment cohort');}
+   const gaps=await readSeismograph(tx,{...q,assessmentCode:f.assessmentCode as string,instrumentVersion:f.instrumentVersion as string,gradeCode:f.gradeCode as string,learningAreaCode:f.learningAreaCode as string},scope.schools,prior?.schools);
+   result=seismographBrief(intent,gaps);
+  }else result=researchBrief(intent,await readAdvancedProfile(tx,q,scope.schools,prior?.schools));
   await tx.auditEvent.create({data:{actor,action:'workspace.research.read',target:q.rootId,detail:{assignmentId,domain:q.domain,purpose:q.purpose,periodId:q.periodId,publicationVersion:q.publicationVersion,intent,answerDigest:result.answerDigest}}});return {...base,...result};
  });}
  async genome(actor:string,assignmentId:string,q:GenomeQuery){return this.run(actor,async tx=>{

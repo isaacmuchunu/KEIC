@@ -10,7 +10,7 @@ type Evidence={id:string;label:string;status:string;value:string|null;unit:strin
 type Result={rootId:string;periodId:string;publicationVersion:number;domain:string;profile:string;synthetic:boolean;engine:string;status:string;intent:string|null;claims:{text:string;citations:string[]}[];evidence:Evidence[];limitations:string[];answerDigest:string|null};
 const prompts=['Summarize the selected data','Compare periods','Recommend next steps','Show the evidence'];
 export function ResearchWorkspace({assignmentId,q,token,periods,onLogout}:{assignmentId:string;q:Query;token:string;periods:Period[];onLogout:()=>void}){
- const options=profileOptions.filter(p=>p.domain===q.domain);
+ const options=[...profileOptions.filter(p=>p.domain===q.domain),...(q.domain==='LEARNING'?[{code:'SEISMOGRAPH',domain:'LEARNING',title:'Knowledge Seismograph · competency gap evidence',required:['assessmentCode','instrumentVersion','gradeCode','learningAreaCode'],optional:[]}]:[])];
  const [profile,P]=useState(options[0]?.code??''),[fields,F]=useState<Record<string,string>>({}),[question,Q]=useState(prompts[0]),[previous,B]=useState(''),[submitted,S]=useState<{profile:string;dimensions:string;question:string;previousPeriodId?:string}|null>(null);
  const selected=options.find(p=>p.code===profile),current=periods.find(p=>p.id===q.periodId);
  const baselines=periods.filter(p=>current&&p.term===current.term&&p.year<current.year&&p.endsAt<=current.startsAt);
