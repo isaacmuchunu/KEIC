@@ -61,3 +61,6 @@ E10 final 277f700 CI 48137531400 passed. Synthetic intervention recommendation, 
 E11 proposal integration 7191efb CI 48140015275 passed; execution b0e83ce CI 48140265547 passed. f506d1b adds independent outcome verification/rework. Follow-up adds post-completion published evidence fixture and institutional dashboard. Final CI pending. Actual evidence bytes, geographic workflow permissions and production gates remain open.
 
 E11 outcome code/regression f506d1b CI 48140633668 passed. E11 post-completion test and scoped geographic summary committed; final CI pending. See api/e11-completion.md for acceptance and gates.
+
+## E12 frontend foundation
+E11 2252805 CI 48141033473 passed. Assignment-bound workspace ab1445a CI 48238628028 passed. React/MapLibre/OIDC frontend 75af8e8 backend+frontend CI passed (48239138876/48239138947). Added scoped read-only early warnings/intervention/freshness views (1048308), browser tests and synthetic TSC workforce gate (2174d44). Sections backend TS2339 corrected; final CI pending. Actual IdP configuration, reviewed geographic datasets, remaining write forms and production multi-tenant isolation still open. See api/e12-workspace.md and api/e12-frontend.md.

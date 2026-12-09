@@ -57,7 +57,7 @@ export class RiskCaseService{
  async list(actor:string,q:Queue,existingTx?:Prisma.TransactionClient){const work=async(tx:Prisma.TransactionClient)=>{
   await this.risk.authorise(tx,actor,q,'risk:case:read');
   const cases=await tx.riskCase.findMany({where:{institutionId:q.institutionId,periodId:q.periodId??{not:null},rule:{domain:q.domain,purpose:q.purpose,scopeKey:'INSTITUTION:'+q.institutionId,code:{startsWith:'DEMO-RISK-'}},state:q.state},orderBy:[{severity:'desc'},{openedAt:'asc'},{id:'asc'}],take:q.limit});
-  const items=[];for(const c of cases){await this.find(tx,c.id,q);items.push(c);}
+  const items=[];for(const c of cases)items.push(await this.find(tx,c.id,q));
   await tx.auditEvent.create({data:{actor,action:'risk.cases.read',target:q.institutionId,detail:{domain:q.domain,purpose:q.purpose,count:items.length}}});return {items,synthetic:true,limit:q.limit};
  };return existingTx?work(existingTx):this.risk.run(actor,work);}
  async detail(actor:string,id:string,q:RiskScope){return this.risk.run(actor,async tx=>{
