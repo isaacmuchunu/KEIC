@@ -1,6 +1,6 @@
 const test=require('node:test');const assert=require('node:assert/strict');const {createHash}=require('node:crypto');const {PrismaClient}=require('@prisma/client');
 const {WorkspaceService}=require('../dist/workspace');const {GeographicIntelligenceService}=require('../dist/geographic-intelligence');const {IntelligenceService}=require('../dist/intelligence');const {AccessService}=require('../dist/auth');const {RiskService}=require('../dist/risk');const {RiskCaseService}=require('../dist/risk-cases');const {RiskPriorityService}=require('../dist/risk-priority');const {InterventionService}=require('../dist/interventions');const {InterventionGeographyService}=require('../dist/intervention-geography');
-const db=new PrismaClient();
+const db=new PrismaClient();const api=require('../lib/synthetic/api-client.cjs')();
 test('versioned synthetic reporting: quality gate, independent decision, immutable content, verified format download',async()=>{try{
  assert.equal(process.env.KEIC_DISPOSABLE_DB,'YES');assert.equal(process.env.KEIC_SYNTHETIC_REPORTS,'true');
  const school=await db.institution.findUniqueOrThrow({where:{code:'DEMO-SCHOOL-001'}}),other=await db.institution.findUniqueOrThrow({where:{code:'DEMO-SCHOOL-002'}});
@@ -9,7 +9,7 @@ test('versioned synthetic reporting: quality gate, independent decision, immutab
  for(const code of codes){const p=await db.permission.upsert({where:{code},create:{code,description:code},update:{}});await db.rolePermission.create({data:{roleId:role.id,permissionId:p.id}});}
  const a=await db.roleAssignment.create({data:{principalId:principal.id,organisationId:org.id,roleId:role.id,institutionId,authorityScheme:'DEMO',validFrom:new Date('2026-01-01'),grantedBy:'fixture',entitlements:{create:{domain:'LEARNERS',purpose:'DEMO',sensitivity:'INTERNAL'}}}});return {actor:principal.id,id:a.id};};
  const reader=['indicator:read','report:read'],author=await make('author',[...reader,'report:draft','report:approve','report:publish','report:export']),reviewer=await make('reviewer',[...reader,'report:approve','report:publish','report:export']),outside=await make('outside',[...reader,'report:export'],other.id);
- const risk=new RiskService(db),ws=new WorkspaceService(db,new GeographicIntelligenceService(db),new IntelligenceService(db,new AccessService(db)),new RiskPriorityService(risk),new RiskCaseService(risk),new InterventionGeographyService(risk),new InterventionService(risk),risk);
+ const risk=new RiskService(api),ws=new WorkspaceService(api,new GeographicIntelligenceService(api),new IntelligenceService(api,new AccessService(api)),new RiskPriorityService(risk),new RiskCaseService(risk),new InterventionGeographyService(risk),new InterventionService(risk),risk);
  const latest=await db.dataPublication.findFirstOrThrow({where:{synthetic:true},orderBy:{version:'desc'}});
  const q={rootId:school.id,periodId:period.id,domain:'LEARNERS',purpose:'DEMO'},input={...q,publicationVersion:latest.version,metric:'reported_enrolment',dimensions:'{}',title:'Synthetic enrolment report',template:'DETAILED_REGISTER'};
  const sources=await db.dataSource.findMany({where:{code:{startsWith:'DEMO-'},domains:{has:'LEARNERS'},sensitivity:'INTERNAL'},select:{id:true,refreshHours:true}});
@@ -38,4 +38,4 @@ test('versioned synthetic reporting: quality gate, independent decision, immutab
  const stale=await ws.savedReportDetail(author.actor,author.id,successor.id,q);assert.equal(stale.payload,null);assert.equal(stale.canDownload,false);await assert.rejects(()=>download(author,successor.id,'PDF'),e=>e.getStatus()===409);
  for(const s of sources)await db.dataSource.update({where:{id:s.id},data:{refreshHours:s.refreshHours}});
  assert.equal(await db.auditEvent.count({where:{target:successor.id,action:'workspace.reports.download'}}),3);
- }finally{await db.$disconnect()}});
+ }finally{await api.$disconnect();await db.$disconnect()}});

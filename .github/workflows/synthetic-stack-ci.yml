@@ -21,6 +21,9 @@ jobs:
         run: |
           db_password=$(openssl rand -hex 24)
           parser_token=$(openssl rand -hex 32)
+          api_password=$(openssl rand -hex 32)
+          echo "::add-mask::$api_password"
+          echo "KEIC_API_DB_PASSWORD=$api_password" >> "$GITHUB_ENV"
           worker_password=$(openssl rand -hex 32)
           echo "::add-mask::$worker_password"
           echo "KEIC_WORKER_DB_PASSWORD=$worker_password" >> "$GITHUB_ENV"

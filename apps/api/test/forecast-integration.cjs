@@ -1,6 +1,6 @@
 const {randomUUID}=require('node:crypto');const test=require('node:test');const assert=require('node:assert/strict');const {PrismaClient}=require('@prisma/client');
 const {WorkspaceService}=require('../dist/workspace');const {GeographicIntelligenceService}=require('../dist/geographic-intelligence');const {IntelligenceService}=require('../dist/intelligence');const {AccessService}=require('../dist/auth');const {RiskService}=require('../dist/risk');const {RiskCaseService}=require('../dist/risk-cases');const {RiskPriorityService}=require('../dist/risk-priority');const {InterventionService}=require('../dist/interventions');const {InterventionGeographyService}=require('../dist/intervention-geography');const {IngestionService}=require('../dist/ingestion');const {PublicationService}=require('../dist/publication');const {years,cases}=require('../lib/synthetic/forecast.cjs');
-const db=new PrismaClient();
+const db=new PrismaClient();const api=require('../lib/synthetic/api-client.cjs')();
 test('E13 forecast actual published matched-term measures, exact scope and data gates',async()=>{try{
  assert.equal(process.env.KEIC_DISPOSABLE_DB,'YES');assert.equal(process.env.KEIC_SYNTHETIC_FORECAST,'true');
  const author=await db.principal.findUniqueOrThrow({where:{subject:'demo-hoi-001'}}),reviewer=await db.principal.findUniqueOrThrow({where:{subject:'demo-e07-reviewer'}});
@@ -16,7 +16,7 @@ test('E13 forecast actual published matched-term measures, exact scope and data 
  const curriculum=await db.curriculumVersion.create({data:{code:'DEMO-E13-FORECAST-CURRICULUM',name:'Synthetic forecast reference',sourceRef:'fixture',validFrom:from}});
  await db.gradeReference.create({data:{curriculumId:curriculum.id,code:'G2',level:'PRIMARY',sequence:2}});
  const periods=[];for(const year of years)periods.push(await db.academicPeriod.create({data:{code:'DEMO-E13-FORECAST-T1-'+year,year,term:1,startsAt:new Date(year+'-01-01T00:00:00Z'),endsAt:new Date(year+'-02-01T00:00:00Z'),curriculumId:curriculum.id}}));
- const access=new AccessService(db),ingest=new IngestionService(db,access),publish=new PublicationService(db,access),risk=new RiskService(db),ws=new WorkspaceService(db,new GeographicIntelligenceService(db),new IntelligenceService(db,access),new RiskPriorityService(risk),new RiskCaseService(risk),new InterventionGeographyService(risk),new InterventionService(risk),risk);
+ const access=new AccessService(api),ingest=new IngestionService(api,access),publish=new PublicationService(api,access),risk=new RiskService(api),ws=new WorkspaceService(api,new GeographicIntelligenceService(api),new IntelligenceService(api,access),new RiskPriorityService(risk),new RiskCaseService(risk),new InterventionGeographyService(risk),new InterventionService(risk),risk);
  let latest;const before=await db.riskCase.count();
  for(const c of cases){
  const source=await db.dataSource.create({data:{code:'DEMO-E13-FORECAST-'+c.kind,name:'Synthetic forecast '+c.kind,ownerRef:'fixture',sensitivity:'INTERNAL',allowedPurposes:['DEMO'],domains:[c.domain],usageTerms:'Synthetic only',enabled:true,refreshHours:24}});
@@ -85,4 +85,4 @@ test('E13 forecast actual published matched-term measures, exact scope and data 
  assert.equal((await ws.forecast(author.id,grant.id,{...base,periodId:periods[10].id})).reason,'ANCHOR_NOT_LATEST_COMPLETED_MATCHED_TERM');
  assert.equal((await ws.forecast(author.id,grant.id,{...base,dimensions:'{"gradeCode":"G2","sexCode":"M"}'})).reason,'MISSING_OR_PARTIAL_PERIOD');
  assert.equal(await db.riskCase.count(),before);
- }finally{await db.$disconnect()}});
+ }finally{await api.$disconnect();await db.$disconnect()}});

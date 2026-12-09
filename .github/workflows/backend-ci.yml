@@ -54,6 +54,13 @@ jobs:
       - run: pnpm db:seed
       - run: node --test test/db-integration.cjs
       - run: node --test test/rls-integration.cjs
+      - name: Provision independent API database identity
+        run: |
+          set -euo pipefail
+          export KEIC_API_DB_PASSWORD="$(openssl rand -hex 32)"
+          echo "::add-mask::$KEIC_API_DB_PASSWORD"
+          echo "KEIC_API_DB_PASSWORD=$KEIC_API_DB_PASSWORD" >> "$GITHUB_ENV"
+          node scripts/provision-api.cjs
       - run: node --test test/publication-integration.cjs
       - run: node --test test/analytics-integration.cjs
       - name: Provision independent materialiser identity and exercise actual restricted login
@@ -106,6 +113,30 @@ jobs:
           set -euo pipefail
           node scripts/provision-reporting.cjs
           node --test test/database-reporting-integration.cjs
+      - name: Dedicated schema deployment rehearsal (empty database, no seed)
+        env:
+          PG_CONTAINER: ${{ job.services.postgres.id }}
+          KEIC_SCHEMA_DEPLOY_MODE: DISPOSABLE_REHEARSAL
+          KEIC_SCHEMA_DATABASE_NAME: keic_migration_ci
+        run: |
+          set -euo pipefail
+          migration_password="$(openssl rand -hex 32)"
+          echo "::add-mask::$migration_password"
+          docker exec -i "$PG_CONTAINER" psql -U keic -d postgres -v ON_ERROR_STOP=1 < lib/database/production-roles.sql
+          printf "ALTER ROLE keic_prod_migrator LOGIN PASSWORD '%s';\n" "$migration_password" | docker exec -i "$PG_CONTAINER" psql -U keic -d postgres -v ON_ERROR_STOP=1
+          docker exec "$PG_CONTAINER" createdb -U keic -O keic_prod_migrator -T template0 keic_migration_ci
+          docker exec "$PG_CONTAINER" psql -U keic -d keic_migration_ci -v ON_ERROR_STOP=1 -c 'REVOKE CONNECT,TEMPORARY ON DATABASE keic_migration_ci FROM PUBLIC; REVOKE CREATE ON SCHEMA public FROM PUBLIC;'
+          export KEIC_SCHEMA_DATABASE_URL="postgresql://keic_prod_migrator:$migration_password@localhost:5432/keic_migration_ci"
+          node scripts/migrate-production-schema.cjs | tee schema-migration-evidence.json
+          node scripts/migrate-production-schema.cjs
+          docker exec "$PG_CONTAINER" psql -U keic -d keic_migration_ci -v ON_ERROR_STOP=1 -c 'DO $ BEGIN IF (SELECT count(*) FROM "Institution") <> 0 OR (SELECT count(*) FROM "ImportBatch") <> 0 OR has_database_privilege(\'keic_prod_api\',current_database(),\'CONNECT\') THEN RAISE EXCEPTION \'Unexpected seed or runtime access\'; END IF; END $;'
+          docker exec "$PG_CONTAINER" dropdb -U keic keic_migration_ci
+          docker exec "$PG_CONTAINER" psql -U keic -d postgres -v ON_ERROR_STOP=1 -c 'ALTER ROLE keic_prod_migrator NOLOGIN;'
+      - uses: actions/upload-artifact@v4
+        with:
+          name: schema-migration-evidence
+          path: apps/api/schema-migration-evidence.json
+          if-no-files-found: error
       - name: Restricted role and database assurance inventory
         run: |
           set -euo pipefail
