@@ -16,6 +16,7 @@ import {metrics,metric} from './domain/analytics';
 import {topology} from './domain/geographic';
 import {riskNext,type RiskAction} from './domain/workflow';
 import {RiskService,Draft,Revision,Decision} from './risk';
+import {QaCreate,QaMutation,qaList,qaDetail,qaCreate,qaMutate,type QaScope} from './workspace-qa';
 import {exportCsv} from './domain/export';
 import {administrationRead} from './workspace-administration';
 import {canonical} from './domain/import-validation';
@@ -36,6 +37,8 @@ class DataQuery{
  @IsString() @Length(1,80) purpose:string;
 }
 class SectionQuery extends DataQuery{ @Type(()=>Number) @IsInt() @Min(1) @Max(2147483647) publicationVersion:number; }
+class QaCreateQuery extends IntersectionType(DataQuery,QaCreate){}
+class QaMutationQuery extends IntersectionType(DataQuery,QaMutation){}
 class DataCsv extends IntersectionType(DataQuery,CsvBatch){}
 class DataCorrection extends IntersectionType(DataQuery,CorrectionDto){}
 class DataAction extends DataQuery{ @IsIn(['validate','approve','reject','publish']) action:'validate'|'approve'|'reject'|'publish'; @IsOptional() @IsString() @Length(1,500) reason?:string; }
@@ -93,7 +96,7 @@ export class WorkspaceService{
   const contexts=assignments.flatMap(a=>{
    const root=rootOf(a)!;
    const read=a.institution?'indicator:read':'indicator:geographic:read';
-   const grants=a.entitlements.filter(e=>e.sensitivity==='INTERNAL'&&[read,'import:read',...(a.institution?['risk:rule:read','risk:case:read','intervention:read']:[]),...adminPermissions].some(p=>can(a,e.domain,e.purpose,p))).map(e=>({domain:e.domain,purpose:e.purpose,permissions:permissions(a)}));
+   const grants=a.entitlements.filter(e=>e.sensitivity==='INTERNAL'&&[read,'import:read','qa:read',...(a.institution?['risk:rule:read','risk:case:read','intervention:read']:[]),...adminPermissions].some(p=>can(a,e.domain,e.purpose,p))).map(e=>({domain:e.domain,purpose:e.purpose,permissions:permissions(a)}));
    return grants.length?[{id:a.id,role:a.role.code,roleName:a.role.name,organisation:a.organisation.code,organisationName:a.organisation.name,root,grants,validUntil:a.validUntil}]:[];
   });
   const periods=contexts.length?await tx.academicPeriod.findMany({where:{code:{startsWith:'DEMO-'},startsAt:{lte:new Date()}},select:{id:true,code:true,year:true,term:true,startsAt:true,endsAt:true},orderBy:[{startsAt:'desc'},{id:'asc'}],take:100}):[];
@@ -189,6 +192,17 @@ export class WorkspaceService{
   if(!a?.institution||a.institution.id!==q.rootId||!can(a,q.domain,q.purpose,permission))throw new NotFoundException();
   await this.sectionScope(tx,a,q);return {a,scope:{institutionId:q.rootId,domain:q.domain,purpose:q.purpose}};
  }
+ private async qaScope(tx:Prisma.TransactionClient,actor:string,assignmentId:string,q:DataQuery):Promise<QaScope>{
+  if(process.env.KEIC_SYNTHETIC_QA!=='true')throw new ForbiddenException('Synthetic QA disabled');
+  const a=(await this.assignments(tx,actor,assignmentId))[0];
+  if(!a||a.organisation.code!=='DEMO-MOE'||!can(a,q.domain,q.purpose,'qa:read'))throw new NotFoundException();
+  const {schools}=await this.sectionScope(tx,a,q);
+  return {actor,assignmentId,organisationId:a.organisationId,schools,periodId:q.periodId,domain:q.domain,purpose:q.purpose,direct:!!a.institution,can:p=>can(a,q.domain,q.purpose,p)};
+ }
+ async qaList(actor:string,assignmentId:string,q:DataQuery){return this.run(actor,async tx=>qaList(tx,await this.qaScope(tx,actor,assignmentId,q)));}
+ async qaDetail(actor:string,assignmentId:string,id:string,q:DataQuery){return this.run(actor,async tx=>qaDetail(tx,await this.qaScope(tx,actor,assignmentId,q),id));}
+ async qaCreate(actor:string,assignmentId:string,q:QaCreateQuery){return this.dataWrite(actor,async tx=>qaCreate(tx,await this.qaScope(tx,actor,assignmentId,q),q));}
+ async qaMutate(actor:string,assignmentId:string,id:string,q:QaMutationQuery){return this.dataWrite(actor,async tx=>qaMutate(tx,await this.qaScope(tx,actor,assignmentId,q),id,q));}
  async administration(actor:string,assignmentId:string,q:DataQuery){return this.run(actor,async tx=>{
   const a=(await this.assignments(tx,actor,assignmentId))[0];
   if(!a||rootOf(a)?.id!==q.rootId||!adminPermissions.some(p=>can(a,q.domain,q.purpose,p)))throw new NotFoundException();
@@ -448,5 +462,9 @@ export class WorkspaceController{
  @Get(':assignmentId/administration') @Header('Cache-Control','no-store') administration(@Req() r:ActorRequest,@Param('assignmentId',ParseUUIDPipe) id:string,@Query() q:DataQuery){return this.service.administration(r.actor,id,q);}
  @Get(':assignmentId/activity') @Header('Cache-Control','no-store') activity(@Req() r:ActorRequest,@Param('assignmentId',ParseUUIDPipe) id:string,@Query() q:DataQuery){return this.service.activity(r.actor,id,q);}
  @Get(':assignmentId/export') @Header('Cache-Control','no-store') exportReport(@Req() r:ActorRequest,@Param('assignmentId',ParseUUIDPipe) id:string,@Query() q:ReportQuery){return this.service.exportReport(r.actor,id,q);}
+ @Get(':assignmentId/qa') @Header('Cache-Control','no-store') qaList(@Req() r:ActorRequest,@Param('assignmentId',ParseUUIDPipe) id:string,@Query() q:DataQuery){return this.service.qaList(r.actor,id,q);}
+ @Get(':assignmentId/qa/:visitId') @Header('Cache-Control','no-store') qaDetail(@Req() r:ActorRequest,@Param('assignmentId',ParseUUIDPipe) id:string,@Param('visitId',ParseUUIDPipe) vid:string,@Query() q:DataQuery){return this.service.qaDetail(r.actor,id,vid,q);}
+ @Post(':assignmentId/qa') @Header('Cache-Control','no-store') qaCreate(@Req() r:ActorRequest,@Param('assignmentId',ParseUUIDPipe) id:string,@Body() q:QaCreateQuery){return this.service.qaCreate(r.actor,id,q);}
+ @Post(':assignmentId/qa/:visitId/actions') @Header('Cache-Control','no-store') qaMutate(@Req() r:ActorRequest,@Param('assignmentId',ParseUUIDPipe) id:string,@Param('visitId',ParseUUIDPipe) vid:string,@Body() q:QaMutationQuery){return this.service.qaMutate(r.actor,id,vid,q);}
  @Get(':assignmentId/report') @Header('Cache-Control','no-store') report(@Req() r:ActorRequest,@Param('assignmentId',ParseUUIDPipe) id:string,@Query() q:ReportQuery){return this.service.report(r.actor,id,q);}
 }

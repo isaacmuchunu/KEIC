@@ -31,6 +31,7 @@ jobs:
       KEIC_SYNTHETIC_PUBLICATION: 'true'
       KEIC_SYNTHETIC_WORKER: 'true'
       KEIC_SYNTHETIC_RISK: 'true'
+      KEIC_SYNTHETIC_QA: 'true'
     steps:
       - uses: actions/checkout@v4
       - uses: pnpm/action-setup@v4

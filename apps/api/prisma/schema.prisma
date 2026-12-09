@@ -1063,3 +1063,63 @@ model RiskEvaluationFeedback {
   reviewedAt DateTime @default(now())
   @@index([reviewerId, reviewedAt])
 }
+
+enum QaVisitState {
+  DRAFT
+  SUBMITTED
+  ISSUED
+  PLAN_SUBMITTED
+  IMPLEMENTING
+  AWAITING_VERIFICATION
+  VERIFIED
+  CLOSED
+}
+
+model QaVisit {
+  id String @id @default(uuid())
+  organisationId String
+  institutionId String
+  periodId String
+  domain Domain
+  purpose String
+  inspectorId String
+  title String
+  visitedAt DateTime
+  state QaVisitState @default(DRAFT)
+  version Int @default(0)
+  attempt Int @default(1)
+  createdAt DateTime @default(now())
+  findings QaFinding[]
+  events QaVisitEvent[]
+  @@index([organisationId, institutionId, periodId, domain, purpose])
+}
+
+model QaFinding {
+  id String @id @default(uuid())
+  visitId String
+  visit QaVisit @relation(fields:[visitId], references:[id], onDelete: Restrict)
+  standardRef String
+  severity String
+  title String
+  observation String
+  evidenceRef String
+  evidenceHash String
+  @@index([visitId])
+}
+
+model QaVisitEvent {
+  id String @id @default(uuid())
+  visitId String
+  visit QaVisit @relation(fields:[visitId], references:[id], onDelete: Restrict)
+  sequence Int
+  attempt Int
+  actorId String
+  assignmentId String
+  action String
+  fromState QaVisitState
+  toState QaVisitState
+  rationale String
+  detail Json
+  createdAt DateTime @default(now())
+  @@unique([visitId,sequence])
+}
