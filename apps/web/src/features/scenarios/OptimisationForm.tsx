@@ -1,0 +1,24 @@
+import {useState,useRef,type FormEvent} from 'react';
+import {Panel} from '../../components/Panel';
+import {NumberField} from './NumberField';
+import {number,kes} from './format';
+import {useConfirmedMutation} from '../../hooks/useConfirmedMutation';
+import type {ScenarioRepository} from '../../lib/api/scenarios';
+import type {BaselineResponse,AllocationPolicy,OptimisationResult} from './types';
+export function OptimisationForm({data,repo,onLogout,onOpen}:{data:BaselineResponse;repo:ScenarioRepository;onLogout:()=>void;onOpen:(id:string)=>void}){
+ const staffing=data.baseline.mode==='STAFFING',mode=data.baseline.mode;
+ const [p,P]=useState<AllocationPolicy>({budgetKes:0,maxAddedUnits:0,maxTransferredUnits:0,growthBps:0,growthStressBps:0,costStressBps:0,unitCostKes:1,transferCostKes:staffing?1:0}),[result,R]=useState<OptimisationResult|null>(null),[title,T]=useState(''),[confirmed,C]=useState(false);
+ const request=useRef(crypto.randomUUID()),mutation=useConfirmedMutation(onLogout);
+ const patch=(key:keyof AllocationPolicy,v:number)=>{P(old=>({...old,[key]:v}));R(null);C(false);request.current=crypto.randomUUID()};
+ const fields:{key:keyof AllocationPolicy;label:string;min:number;max:number;factor?:number}[]=[{key:'budgetKes',label:'Budget ceiling (KES)',min:0,max:1e12},{key:'maxAddedUnits',label:'Maximum added units',min:0,max:1e6},{key:'unitCostKes',label:'Cost per added unit (KES)',min:1,max:1e7},...(staffing?[{key:'maxTransferredUnits' as const,label:'Maximum transferred teachers',min:0,max:1e6},{key:'transferCostKes' as const,label:'Cost per transfer (KES)',min:1,max:1e7}]:[]),{key:'growthBps',label:'Demand change (%)',min:-50,max:100,factor:100},{key:'growthStressBps',label:'Adverse demand (percentage points)',min:0,max:50,factor:100},{key:'costStressBps',label:'Adverse cost (%)',min:0,max:50,factor:100}];
+ function evaluate(e:FormEvent){e.preventDefault();if(mutation.busy)return;R(null);C(false);void mutation.execute(async()=>{const r=await repo.optimise(mode,{...p,baselineDigest:data.baselineDigest});if(!r.synthetic||r.operationalAction!==false||r.baselineDigest!==data.baselineDigest)throw Error();return r},R);}
+ const chosen=result?.result?.alternatives[1]?.stress;
+ return <Panel title="Constraint-based allocation" description="Uniform stated costs only. Maximise filled stress shortages, then minimise cost. No operational authority."><div className="space-y-4 p-4">
+ <form onSubmit={evaluate}><fieldset disabled={mutation.busy} className="grid gap-3 border-0 p-0 sm:grid-cols-2 lg:grid-cols-3">{fields.map(f=><NumberField key={f.key} label={f.label} value={p[f.key]/(f.factor??1)} min={f.min} max={f.max} step={f.factor?.valueOf()===100?0.01:1} onChange={v=>patch(f.key,Math.round(v*(f.factor??1)))}/>)}</fieldset><button className="primary mt-4" disabled={mutation.busy} type="submit">Generate allocation proposal</button></form>
+ {mutation.error&&<p role="alert" className="notice">{mutation.error}</p>}
+ {result&&(!chosen?<p className="notice">No feasible improvement under these constraints.</p>:<><div className="grid grid-cols-2 gap-3 border-y border-keic-border py-4 sm:grid-cols-4">{[['Added',number(chosen.added)],['Transferred',number(chosen.moved)],['Remaining stress shortage',number(chosen.deficit)],['Stress cost',kes(chosen.costKes)]].map(([k,v])=><div key={k}><small>{k}</small><strong className="block text-lg tabular-nums">{v}</strong></div>)}</div>
+ <div className="table-scroll"><table><thead><tr><th>Institution</th><th>Added</th><th>In</th><th>Out</th><th>Remaining deficit (stress)</th></tr></thead><tbody>{chosen.rows.map(x=><tr key={x.id}><td>{x.name}</td><td>{x.added}</td><td>{x.incoming}</td><td>{x.outgoing}</td><td>{x.deficit}</td></tr>)}</tbody></table></div>
+ <p className="text-xs text-keic-muted">Balances absolute remaining shortages, not an approved equity or staffing policy. Identical cost and deficit ties use stable institution codes.</p>
+ <form className="space-y-3" onSubmit={e=>{e.preventDefault();if(!confirmed||!result||mutation.busy)return;void mutation.execute(async()=>{const r=await repo.saveOptimisation(mode,{...p,baselineDigest:data.baselineDigest,proposalDigest:result.proposalDigest,title:title.trim(),requestId:request.current});if(!r.synthetic||!r.id)throw Error();return r},r=>onOpen(r.id))}}><label className="field">Proposal title<input required minLength={5} maxLength={120} disabled={mutation.busy} value={title} onChange={e=>{T(e.target.value);C(false);request.current=crypto.randomUUID()}}/></label><label className="flex gap-2 text-sm"><input type="checkbox" disabled={mutation.busy} checked={confirmed} onChange={e=>C(e.target.checked)}/>Save as an advisory comparison for independent review</label><button className="primary" disabled={!confirmed||mutation.busy} type="submit">Save generated comparison</button></form></>)}
+ </div></Panel>
+}

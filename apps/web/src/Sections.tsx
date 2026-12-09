@@ -36,7 +36,7 @@ export function SectionView({section,context,grant,q,token,onLogout}:{section:Se
  if(!allowed)return <div className="panel empty">This assignment has no access to this workspace.</div>;
  const scope={rootId:q.rootId,periodId:q.periodId,domain:q.domain,purpose:q.purpose};
  if(section==='administration'||section==='activity'){const Component=section==='administration'?AdministrationView:ActivityView;return <Component key={key} assignmentId={context.id} q={{...scope,rootId:context.root.id}} token={token} onLogout={onLogout}/>;}
- if(section==='scenarios')return <ScenarioWorkspace key={JSON.stringify([context.id,q,token])} assignmentId={context.id} q={q} token={token} onLogout={onLogout}/>;
+ if(section==='scenarios')return <ScenarioWorkspace canOptimise={grant.permissions.includes('scenario:optimise')} key={JSON.stringify([context.id,q,token])} assignmentId={context.id} q={q} token={token} onLogout={onLogout}/>;
  if(section==='forecast')return <ForecastWorkspace key={JSON.stringify([context.id,scope,token])} assignmentId={context.id} q={q} token={token} onLogout={onLogout}/>;
  if(section==='reports')return <ReportingWorkspace key={JSON.stringify([context.id,scope,token])} assignmentId={context.id} q={q} token={token} onLogout={onLogout}/>;
  if(section==='qa')return <QaWorkspace key={JSON.stringify([context.id,scope,token])} assignmentId={context.id} q={scope} token={token} onLogout={onLogout}/>;

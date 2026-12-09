@@ -15,7 +15,7 @@ test('scenario uses shared published school baseline, enforces geography and ind
  const createGrant=async(label,principal,jurisdictionId,codes)=>{const role=await db.accessRole.create({data:{organisationId:a.organisationId,code:'DEMO-SCENARIO-'+label,name:'Synthetic scenario '+label}});
  for(const code of codes){const p=await db.permission.upsert({where:{code},create:{code,description:code},update:{}});await db.rolePermission.create({data:{roleId:role.id,permissionId:p.id}});}
  return db.roleAssignment.create({data:{principalId:principal.id,organisationId:a.organisationId,roleId:role.id,jurisdictionId,authorityScheme:'DEMO',validFrom:from,grantedBy:'fixture',entitlements:{create:cases.map(c=>({domain:c.domain,purpose:'DEMO',sensitivity:'INTERNAL'}))}}});};
- const p=['indicator:geographic:read','scenario:read','scenario:institution:read','scenario:draft','scenario:review'],grant=await createGrant('AUTHOR',author,county.id,p),review=await createGrant('REVIEWER',reviewer,sub.id,p),wrong=await createGrant('OUTSIDE',reviewer,outside.id,p),narrow=await createGrant('AGGREGATE',author,county.id,p.filter(x=>x!=='scenario:institution:read'));
+ const p=['indicator:geographic:read','scenario:read','scenario:institution:read','scenario:draft','scenario:review','scenario:optimise'],grant=await createGrant('AUTHOR',author,county.id,p),review=await createGrant('REVIEWER',reviewer,sub.id,p),wrong=await createGrant('OUTSIDE',reviewer,outside.id,p),narrow=await createGrant('AGGREGATE',author,county.id,p.filter(x=>x!=='scenario:institution:read'));
  const access=new AccessService(db),ingest=new IngestionService(db,access),pub=new PublicationService(db,access),risk=new RiskService(db),ws=new WorkspaceService(db,new GeographicIntelligenceService(db),new IntelligenceService(db,access),new RiskPriorityService(risk),new RiskCaseService(risk),new InterventionGeographyService(risk),new InterventionService(risk),risk);
  let latest;const sources=[];
  for(const c of cases){const source=await db.dataSource.create({data:{code:'DEMO-SCENARIO-'+c.kind,name:'Synthetic scenario '+c.kind,ownerRef:'fixture',sensitivity:'INTERNAL',allowedPurposes:['DEMO'],domains:[c.domain],usageTerms:'Synthetic only',enabled:true,refreshHours:8760}});sources.push(source);
@@ -31,6 +31,10 @@ test('scenario uses shared published school baseline, enforces geography and ind
  await assert.rejects(()=>ws.scenarioBaseline(reviewer.id,review.id,{...base,rootId:county.id}),e=>e.getStatus()===404);
  await assert.rejects(()=>ws.scenarioBaseline(author.id,grant.id,{...base,publicationVersion:latest.version-1}),e=>e.getStatus()===409);
  const request={...base,title:'Synthetic staffing alternatives',baselineDigest:baseline.baselineDigest,requestId:randomUUID(),assumptions:assumptions(schools[0].id,schools[1].id)};
+ const policy={...base,baselineDigest:baseline.baselineDigest,budgetKes:1000,maxAddedUnits:2,maxTransferredUnits:10,growthBps:0,growthStressBps:1000,costStressBps:2000,unitCostKes:300,transferCostKes:100};
+ const opt=await ws.optimise(author.id,grant.id,policy);assert.equal(opt.status,'PROPOSAL');assert.equal(opt.result.alternatives[1].stress.feasible,true);
+ await assert.rejects(()=>ws.saveOptimisation(author.id,grant.id,{...policy,title:'Optimised synthetic plan',requestId:randomUUID(),proposalDigest:'0'.repeat(64)}),e=>e.getStatus()===409);
+ const generated=await ws.saveOptimisation(author.id,grant.id,{...policy,title:'Optimised synthetic plan',requestId:randomUUID(),proposalDigest:opt.proposalDigest});assert.equal(generated.state,'DRAFT');
  const before=await db.factRevision.count(),riskCount=await db.riskCase.count();
  await assert.rejects(()=>ws.scenarioCreate(author.id,grant.id,{...request,baselineDigest:'0'.repeat(64)}),e=>e.getStatus()===409);
  const x=await ws.scenarioCreate(author.id,grant.id,request);assert.equal(x.state,'DRAFT');assert.equal((await ws.scenarioCreate(author.id,grant.id,request)).id,x.id);

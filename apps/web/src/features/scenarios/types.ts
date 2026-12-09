@@ -15,3 +15,7 @@ export interface ScenarioRecord{id:string;title:string;mode:Mode;metric:string;p
 export interface ScenarioRegister{items:ScenarioRecord[];canCreate:boolean;synthetic:boolean;truncated:boolean}
 export interface ScenarioDetail extends ScenarioRecord{content:{baseline:Baseline;assumptions:Assumptions;result:Comparison}|null;actions:ScenarioAction[];events:{sequence:number;action:ScenarioAction;rationale:string;createdAt:string}[];synthetic:boolean;operationalAction:boolean}
 export interface ScenarioResult{id:string;state:string;version:number;synthetic:boolean}
+
+export interface AllocationPolicy{budgetKes:number;maxAddedUnits:number;maxTransferredUnits:number;growthBps:number;growthStressBps:number;costStressBps:number;unitCostKes:number;transferCostKes:number}
+export interface OptimisationInput extends AllocationPolicy{baselineDigest:string}
+export interface OptimisationResult{policyVersion:string;status:'PROPOSAL'|'NO_FEASIBLE_IMPROVEMENT';baselineDigest:string;proposalDigest:string;result:Comparison|null;synthetic:boolean;operationalAction:boolean}
