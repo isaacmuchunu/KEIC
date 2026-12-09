@@ -1,4 +1,4 @@
-export type ReportTemplate='INDICATOR_BRIEF'|'DETAILED_REGISTER';
+export type ReportTemplate='INDICATOR_BRIEF'|'DETAILED_REGISTER'|'ENROLMENT_PROFILE';
 export type ReportFormat='PDF'|'XLSX'|'CSV';
 export type ReportAction='submit'|'approve'|'reject'|'publish';
 export interface ReportRow{code:string;name:string;unit:string;value:string;reporting:number;expected:number;coverage:string}

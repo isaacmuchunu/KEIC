@@ -23,6 +23,7 @@ import {ScenarioMode,ScenarioCreate,ScenarioDecision,scenarioList,scenarioDetail
 import {loadScenarioBaseline,digest,type BaselineQuery} from './workspace-scenario-baseline';
 import {ModelCreate,ModelDecision,ModelMonitorRequest,modelMonitor,modelList,modelCreate,modelDetail,modelDecide,type ModelScope} from './workspace-model-governance';
 import {ForecastOptions,forecastRead,type ForecastQuery} from './workspace-forecast';
+import {enrolmentProfile} from './workspace-enrolment-profile';
 import {reportDigest,type ReportPayload} from './domain/report-document';
 import {ReportCreate,ReportMutation,ReportDownload,reportRegister,reportDetail,reportCreate,reportMutate,reportDownload,type ReportingScope} from './workspace-reporting';
 import {exportCsv} from './domain/export';
@@ -471,8 +472,9 @@ export class WorkspaceService{
  async savedReportCreate(actor:string,assignmentId:string,q:SavedReportCreate){return this.dataWrite(actor,async tx=>reportCreate(tx,await this.reportingScope(tx,actor,assignmentId,q),q,query=>this.qualityReport(tx,actor,assignmentId,query)));}
  async savedReportMutate(actor:string,assignmentId:string,id:string,q:SavedReportMutation){return this.dataWrite(actor,async tx=>reportMutate(tx,await this.reportingScope(tx,actor,assignmentId,q),id,q,query=>this.qualityReport(tx,actor,assignmentId,query)));}
  async savedReportDownload(actor:string,assignmentId:string,id:string,q:SavedReportDownload){return this.run(actor,async tx=>reportDownload(tx,await this.reportingScope(tx,actor,assignmentId,q),id,q.format,query=>this.qualityReport(tx,actor,assignmentId,query)));}
- private async qualityReport(tx:Prisma.TransactionClient,actor:string,assignmentId:string,q:ReportQuery):Promise<ReportPayload>{
+ private async qualityReport(tx:Prisma.TransactionClient,actor:string,assignmentId:string,q:ReportQuery&{template?:string}):Promise<ReportPayload>{
   const a=(await this.assignments(tx,actor,assignmentId))[0];if(!a)throw new NotFoundException();
+  if(q.template==='ENROLMENT_PROFILE'){const {root,schools}=await this.sectionScope(tx,a,q);return enrolmentProfile(tx,q,root,schools);}
   const report=await this.report(actor,assignmentId,{...q,geometryMode:'NONE'},tx);
   const latest=await tx.dataPublication.findFirst({where:{synthetic:true},orderBy:{version:'desc'}});
   if(!latest||latest.version!==q.publicationVersion)throw new ConflictException('Export requires current publication');

@@ -1,6 +1,6 @@
 import {createHash} from 'node:crypto';
 import {canonical} from './import-validation';
-export const templates=['INDICATOR_BRIEF','DETAILED_REGISTER'] as const;
+export const templates=['INDICATOR_BRIEF','DETAILED_REGISTER','ENROLMENT_PROFILE'] as const;
 export type Template=typeof templates[number];
 export const reportActions=['submit','approve','reject','publish'] as const;
 export type ReportAction=typeof reportActions[number];

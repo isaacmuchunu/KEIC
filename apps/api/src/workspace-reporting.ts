@@ -18,7 +18,7 @@ export class ReportDownload{
  @IsIn(['PDF','XLSX','CSV']) format:ReportFormat;
 }
 export interface ReportingScope{actor:string;assignmentId:string;organisationId:string;rootId:string;periodId:string;domain:Domain;purpose:string;can:(p:string)=>boolean}
-type ReportQuery={rootId:string;periodId:string;domain:Domain;purpose:string;publicationVersion:number;metric:string;dimensions?:string};
+type ReportQuery={rootId:string;periodId:string;domain:Domain;purpose:string;publicationVersion:number;metric:string;dimensions?:string;template?:string};
 type Quality=(q:ReportQuery)=>Promise<ReportPayload>;
 const scope=(s:ReportingScope)=>({organisationId:s.organisationId,rootId:s.rootId,periodId:s.periodId,domain:s.domain,purpose:s.purpose});
 const audit=(s:ReportingScope)=>({assignmentId:s.assignmentId,domain:s.domain,purpose:s.purpose,rootId:s.rootId});

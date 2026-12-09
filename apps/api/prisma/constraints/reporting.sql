@@ -3,7 +3,7 @@ ALTER TABLE "ReportDocument" ADD FOREIGN KEY ("organisationId") REFERENCES "Orga
 ALTER TABLE "ReportDocument" ADD FOREIGN KEY ("periodId") REFERENCES "AcademicPeriod"(id) ON DELETE RESTRICT;
 ALTER TABLE "ReportDocument" ADD FOREIGN KEY ("authorId") REFERENCES "Principal"(id) ON DELETE RESTRICT;
 ALTER TABLE "ReportDocument" ADD FOREIGN KEY ("publicationVersion") REFERENCES "DataPublication"(version) ON DELETE RESTRICT;
-ALTER TABLE "ReportDocument" ADD CHECK (revision>=1 AND version>=0 AND digest ~ '^[0-9a-f]{64}$' AND template IN ('INDICATOR_BRIEF','DETAILED_REGISTER'));
+ALTER TABLE "ReportDocument" ADD CHECK (revision>=1 AND version>=0 AND digest ~ '^[0-9a-f]{64}$' AND template IN ('INDICATOR_BRIEF','DETAILED_REGISTER','ENROLMENT_PROFILE'));
 ALTER TABLE "ReportDocumentEvent" ADD FOREIGN KEY ("actorId") REFERENCES "Principal"(id) ON DELETE RESTRICT;
 ALTER TABLE "ReportDocumentEvent" ADD FOREIGN KEY ("assignmentId") REFERENCES "RoleAssignment"(id) ON DELETE RESTRICT;
 ALTER TABLE "ReportDocumentEvent" ADD CHECK (sequence>0 AND length(trim(rationale))>=5);
