@@ -34,7 +34,7 @@ const csvCell=(v:string)=>'"'+v.replace(/"/g,'""')+'"';
 export async function resolveSpreadsheetRows(tx:Prisma.TransactionClient,s:DataScope,p:ParsedUpload,identifierScheme:string|null){
  const institutions=await tx.institution.findMany({where:{id:{in:s.schools}},select:{id:true,code:true}});
  const allowed=new Set(institutions.map(i=>i.id));
- const identifiers=identifierScheme?await tx.institutionIdentifier.findMany({where:{source:identifierScheme,institutionId:{in:s.schools}},take:20001}):[];
+ const identifiers=identifierScheme?await tx.institutionIdentifier.findMany({where:{source:identifierScheme,externalCode:{in:[...new Set(p.rows.map(r=>r.institutionCode).filter((c):c is string=>typeof c==='string'))]}},take:20001}):[];
  if(identifiers.length>20000)throw new ServiceUnavailableException('Identifier limit');
  const records=p.rows.map(r=>{
   if(!r||typeof r!=='object'||!Object.hasOwn(kindDomain,r.kind)||kindDomain[r.kind]!==s.domain||!r.payload||typeof r.payload!=='object'||Array.isArray(r.payload)||typeof r.observedAt!=='string')throw new BadRequestException('Invalid parsed row');
