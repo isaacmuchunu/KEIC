@@ -8,7 +8,7 @@ app = FastAPI(title="KEIC internal analytics and ingestion", version="0.1", docs
 class ParseRequest(BaseModel):
     model_config = ConfigDict(extra="forbid")
     fileFormat: Literal["CSV","XLSX"]
-    template: Literal["ENVELOPE","ENROLMENT","ATTENDANCE","TRANSITION","WORKFORCE","COMPETENCY","FACILITY","ICT_ASSET","CONNECTIVITY","SCHOOL_MASTER"]
+    template: Literal["ENVELOPE","ENROLMENT","ATTENDANCE","TRANSITION","WORKFORCE","COMPETENCY","FACILITY","ICT_ASSET","CONNECTIVITY","PATHWAY","INCLUSION","INCLUSION_ACCESS","INCLUSION_DEVICE","INCLUSION_STAFF","SCHOOL_MASTER"]
     contentBase64: str = Field(min_length=4, max_length=240000)
 
 @app.get("/health")

@@ -15,10 +15,10 @@ class MetricQuery{
  @IsString() @Length(1,80) metric:string;
  @IsOptional() @IsString() @Length(2,2000) dimensions?:string;
 }
-export const factInclude={enrolment:true,attendance:true,transition:true,workforce:true,competency:true,facility:true,ict:true,connectivity:true,snapshot:{include:{batch:{include:{source:true}}}}} satisfies Prisma.FactRevisionInclude;
+export const factInclude={enrolment:true,attendance:true,transition:true,workforce:true,competency:true,facility:true,ict:true,connectivity:true,pathway:true,inclusion:true,inclusionAccess:true,inclusionDevice:true,inclusionStaff:true,snapshot:{include:{batch:{include:{source:true}}}}} satisfies Prisma.FactRevisionInclude;
 type Fact=Prisma.FactRevisionGetPayload<{include:typeof factInclude}>;
 export function toFact(f:Fact):AnalyticalFact{
- const variants=[['ENROLMENT',f.enrolment],['ATTENDANCE',f.attendance],['TRANSITION',f.transition],['WORKFORCE',f.workforce],['COMPETENCY',f.competency],['FACILITY',f.facility],['ICT_ASSET',f.ict],['CONNECTIVITY',f.connectivity]] as const;
+ const variants=[['ENROLMENT',f.enrolment],['ATTENDANCE',f.attendance],['TRANSITION',f.transition],['WORKFORCE',f.workforce],['COMPETENCY',f.competency],['FACILITY',f.facility],['ICT_ASSET',f.ict],['CONNECTIVITY',f.connectivity],['PATHWAY',f.pathway],['INCLUSION',f.inclusion],['INCLUSION_ACCESS',f.inclusionAccess],['INCLUSION_DEVICE',f.inclusionDevice],['INCLUSION_STAFF',f.inclusionStaff]] as const;
  const present=variants.filter(v=>v[1]!==null);
  if(present.length!==1)throw new ServiceUnavailableException('Fact subtype integrity error');
  const [kind,payload]=present[0];

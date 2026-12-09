@@ -10,19 +10,26 @@ function migrationCandidate(){
  if(require('prisma/package.json').version!==manifest.prismaVersion)throw Error('Prisma baseline version mismatch');
  const schema=path.join(base,'schema.prisma');
  // Until a subsequent reviewed migration is introduced, reject untracked schema/constraint drift.
- for(const p of ['schema.prisma',...manifest.constraintOrder.map(n=>'constraints/'+n+'.sql')]){
+ for(const p of manifest.constraintOrder.map(n=>'constraints/'+n+'.sql')){
   if(!readFileSync(path.join(base,p)).equals(readFileSync(path.join('prisma',p))))throw Error('Untracked schema change; append a reviewed migration: '+p);
  }
  const r=spawnSync(process.execPath,[require.resolve('prisma/build/index.js'),'migrate','diff','--from-empty','--to-schema-datamodel',schema,'--script'],{encoding:'utf8',env:process.env});
  if(r.status!==0)throw Error('Baseline generation failed');
  const sql=r.stdout+'\n'+manifest.constraintOrder.map(n=>readFileSync(path.join(base,'constraints',n+'.sql'),'utf8')).join('\n');
  if(hash(sql)!==manifest.candidateSha256)throw Error('Baseline migration digest mismatch');
- return {id:manifest.id,sql,sha256:manifest.candidateSha256};
+ const extension=path.join('prisma','baseline','20261209000000_pathways');
+ const e17=readFileSync(schema,'utf8').replace('  connectivity ConnectivityFact?','  connectivity ConnectivityFact?\n  pathway PathwayFact?').replace(/(model SeniorPathwayReference \{[\s\S]*?)(  @@unique)/,'$1  combinations SeniorCombinationReference[]\n$2')+readFileSync(path.join(extension,'schema-addition.prisma'),'utf8');
+ const inclusion=path.join('prisma','baseline','20261209010000_inclusion');
+ const expected=e17.replace('  pathway PathwayFact?',"  pathway PathwayFact?\n  inclusion InclusionFact?\n  inclusionAccess InclusionAccessFact?\n  inclusionDevice InclusionDeviceFact?\n  inclusionStaff InclusionStaffFact?")+readFileSync(path.join(inclusion,'schema-addition.prisma'),'utf8');
+ if(expected!==readFileSync(path.join('prisma','schema.prisma'),'utf8'))throw Error('Untracked schema drift after E18 extension');
+ const nextSql=readFileSync(path.join(extension,'migration.sql'),'utf8');
+ return {id:manifest.id,sql,sha256:manifest.candidateSha256,subsequent:[{id:'20261209000000_pathways',sql:nextSql,sha256:hash(nextSql)},{id:'20261209010000_inclusion',sql:readFileSync(path.join(inclusion,'migration.sql'),'utf8'),sha256:hash(readFileSync(path.join(inclusion,'migration.sql')))}]};
 }
 function writeCandidate(candidate){
  const root=path.join('prisma','migrations'),dir=path.join(root,candidate.id),target=path.join(dir,'migration.sql'),lock=path.join(root,'migration_lock.toml');
  if(existsSync(root))throw Error('Migration directory already exists; use a clean checkout, never overwrite history');
  mkdirSync(dir,{recursive:true});writeFileSync(target,candidate.sql,{flag:'wx'});writeFileSync(lock,'provider = "postgresql"\n',{flag:'wx'});
+ for(const m of candidate.subsequent??[]){const next=path.join(root,m.id);mkdirSync(next);writeFileSync(path.join(next,'migration.sql'),m.sql,{flag:'wx'});}
 }
 module.exports={migrationCandidate,writeCandidate};
 if(require.main===module){try{const c=migrationCandidate();console.log(JSON.stringify({id:c.id,sha256:c.sha256,verified:true}));}catch(e){console.error(e.message);process.exitCode=1;}}

@@ -1,0 +1,30 @@
+
+model SeniorCombinationReference {
+  id String @id @default(uuid())
+  curriculumId String
+  pathwayCode String
+  pathway SeniorPathwayReference @relation(fields: [curriculumId, pathwayCode], references: [curriculumId, code], onDelete: Restrict)
+  code String
+  track String
+  subjectCodes String[]
+  sourceRef String
+  @@unique([curriculumId, code])
+}
+
+model PathwayFact {
+  factId String @id
+  fact FactRevision @relation(fields: [factId], references: [id], onDelete: Restrict)
+  recordType String
+  gradeCode String
+  pathwayCode String
+  combinationCode String
+  demand Int?
+  confirmed Int?
+  unresolved Int?
+  capacity Int?
+  enrolled Int?
+  teacherRequired Int?
+  teacherDeployed Int?
+  roomRequired Int?
+  roomReady Int?
+}

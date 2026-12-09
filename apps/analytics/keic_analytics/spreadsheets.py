@@ -18,6 +18,10 @@ MAX_EXPANDED = 8_000_000
 ENVELOPE = ("institutionId", "periodId", "kind", "observedAt", "payload")
 # Closed schema: only aggregate fields supported by NestJS domain validators.
 FIELDS = {
+    "INCLUSION": ("level","gradeCode","provisionMode","enrolled","supportRequired","supportPlanned","supportReceived"),
+    "INCLUSION_ACCESS": ("categoryCode","required","assessed","accessible"),
+    "INCLUSION_DEVICE": ("categoryCode","required","available","functional"),
+    "INCLUSION_STAFF": ("categoryCode","required","deployed"),
     "ENROLMENT": ("level", "gradeCode", "sexCode", "count"),
     "ATTENDANCE": ("gradeCode", "attendedDays", "expectedDays"),
     "TRANSITION": ("originGradeCode", "destinationLevel", "eligible", "confirmed", "unresolved"),
@@ -26,9 +30,14 @@ FIELDS = {
     "FACILITY": ("category", "total", "usable", "capacity", "occupancy"),
     "ICT_ASSET": ("assetCategory", "inventory", "operational", "faulty"),
     "CONNECTIVITY": ("connected", "bandwidthMbps", "availableMinutes", "observedMinutes"),
+    "PATHWAY": ("recordType","gradeCode","pathwayCode","combinationCode","demand","confirmed","unresolved","capacity","enrolled","teacherRequired","teacherDeployed","roomRequired","roomReady"),
 }
 NUMERIC = {"count","attendedDays","expectedDays","eligible","confirmed","unresolved","deployed","required","assessed","attained","total","usable","capacity","occupancy","inventory","operational","faulty","bandwidthMbps","availableMinutes","observedMinutes"}
 OPTIONAL = {"learningAreaCode","capacity","occupancy","connected","bandwidthMbps","availableMinutes","observedMinutes"}
+NUMERIC.update({"supportRequired","supportPlanned","supportReceived","assessed","accessible","available","functional"})
+NUMERIC.update({"demand","enrolled","teacherRequired","teacherDeployed","roomRequired","roomReady"})
+# PATHWAY conditionally nullable fields; other templates retain their existing rules.
+PATHWAY_NULLABLE = {"demand","confirmed","unresolved","capacity","enrolled","teacherRequired","teacherDeployed","roomRequired","roomReady"}
 DECIMALS = {"deployed","required","bandwidthMbps"}
 STAMP = re.compile(r"^\d{4}-\d{2}-\d{2}T\d{2}:\d{2}:\d{2}(?:\.\d{1,3})?Z$")
 def header(template):
@@ -104,11 +113,11 @@ def read_xlsx(blob, columns):
     finally:
         book.close()
 
-def parse_value(key, text):
-    if text == "" and key in OPTIONAL:
+def parse_value(key, text, template=None):
+    if text == "" and (key in OPTIONAL or (template == "PATHWAY" and key in PATHWAY_NULLABLE)):
         return None
     if key in NUMERIC:
-        if not re.fullmatch(r"\d+(?:\.\d{1,6})?" if key in DECIMALS else r"\d+", text):
+        if not re.fullmatch(r"\d+(?:\.\d{1,6})?" if key in DECIMALS and not (template or "").startswith("INCLUSION") else r"\d+", text):
             raise ValueError("INVALID_NUMBER")
         value = float(text) if "." in text else int(text)
         if value > (9_999_999_999 if key in DECIMALS else 2_147_483_647):
@@ -152,7 +161,7 @@ def parse_upload(encoded, file_format, template):
             code, observed_at, *values = row
             if not re.fullmatch(r"[A-Za-z0-9][A-Za-z0-9_.-]{0,99}", code):
                 raise ValueError("INVALID_INSTITUTION_CODE")
-            record = {"institutionCode": code, "kind": template, "observedAt": observed_at, "payload": {k: parse_value(k, v) for k, v in zip(FIELDS[template], values)}}
+            record = {"institutionCode": code, "kind": template, "observedAt": observed_at, "payload": {k: parse_value(k, v, template) for k, v in zip(FIELDS[template], values)}}
         if not STAMP.fullmatch(observed_at):
             raise ValueError("INVALID_OBSERVATION_TIME")
         datetime.fromisoformat(observed_at.replace("Z", "+00:00"))
