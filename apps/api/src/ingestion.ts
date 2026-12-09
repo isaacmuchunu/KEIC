@@ -1,3 +1,4 @@
+import {pathwayReferenceValid} from './domain/pathway-reference';
 import {Controller,Post,Get,Body,Param,Query,Req,UseGuards,ParseUUIDPipe,Injectable,ConflictException,NotFoundException,ForbiddenException,BadRequestException} from '@nestjs/common';
 import {ApiTags,ApiBearerAuth} from '@nestjs/swagger';
 import {Domain,Prisma} from '@prisma/client';
@@ -115,6 +116,7 @@ export class IngestionService {
  else if(!await tx.institutionLevel.findFirst({where:{institutionId:row.institutionId,level:ref.level,validFrom:{lte:observed},OR:[{validUntil:null},{validUntil:{gt:observed}}]}}))errors.push('LEVEL_NOT_OFFERED');
  }
  if(period&&row.payload.learningAreaCode&&!await tx.learningAreaReference.findUnique({where:{curriculumId_code:{curriculumId:period.curriculumId,code:String(row.payload.learningAreaCode)}}}))errors.push('INVALID_LEARNING_AREA');
+ if(row.kind==='PATHWAY'&&(!period||!await pathwayReferenceValid(tx,period.curriculumId,row.payload)))errors.push('INVALID_PATHWAY_COMBINATION');
  const logicalKey=hash({institution:row.institutionId,period:row.periodId,kind:row.kind,dimensions:dimensions(row.kind,row.payload)});
  if(seen.has(logicalKey))errors.push('DUPLICATE_FACT');seen.add(logicalKey);
  if(errors.length){invalid++;await tx.validationIssue.createMany({data:[...new Set(errors)].map(reasonCode=>({batchId:id,rawRecordId:raw.id,ruleCode:'CORE_VALIDATION',ruleVersion:1,reasonCode,severity:'HIGH'}))});}

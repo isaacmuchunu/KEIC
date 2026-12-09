@@ -26,9 +26,13 @@ FIELDS = {
     "FACILITY": ("category", "total", "usable", "capacity", "occupancy"),
     "ICT_ASSET": ("assetCategory", "inventory", "operational", "faulty"),
     "CONNECTIVITY": ("connected", "bandwidthMbps", "availableMinutes", "observedMinutes"),
+    "PATHWAY": ("recordType","gradeCode","pathwayCode","combinationCode","demand","confirmed","unresolved","capacity","enrolled","teacherRequired","teacherDeployed","roomRequired","roomReady"),
 }
 NUMERIC = {"count","attendedDays","expectedDays","eligible","confirmed","unresolved","deployed","required","assessed","attained","total","usable","capacity","occupancy","inventory","operational","faulty","bandwidthMbps","availableMinutes","observedMinutes"}
 OPTIONAL = {"learningAreaCode","capacity","occupancy","connected","bandwidthMbps","availableMinutes","observedMinutes"}
+NUMERIC.update({"demand","enrolled","teacherRequired","teacherDeployed","roomRequired","roomReady"})
+# PATHWAY conditionally nullable fields; other templates retain their existing rules.
+PATHWAY_NULLABLE = {"demand","confirmed","unresolved","capacity","enrolled","teacherRequired","teacherDeployed","roomRequired","roomReady"}
 DECIMALS = {"deployed","required","bandwidthMbps"}
 STAMP = re.compile(r"^\d{4}-\d{2}-\d{2}T\d{2}:\d{2}:\d{2}(?:\.\d{1,3})?Z$")
 def header(template):
@@ -104,8 +108,8 @@ def read_xlsx(blob, columns):
     finally:
         book.close()
 
-def parse_value(key, text):
-    if text == "" and key in OPTIONAL:
+def parse_value(key, text, template=None):
+    if text == "" and (key in OPTIONAL or (template == "PATHWAY" and key in PATHWAY_NULLABLE)):
         return None
     if key in NUMERIC:
         if not re.fullmatch(r"\d+(?:\.\d{1,6})?" if key in DECIMALS else r"\d+", text):
@@ -152,7 +156,7 @@ def parse_upload(encoded, file_format, template):
             code, observed_at, *values = row
             if not re.fullmatch(r"[A-Za-z0-9][A-Za-z0-9_.-]{0,99}", code):
                 raise ValueError("INVALID_INSTITUTION_CODE")
-            record = {"institutionCode": code, "kind": template, "observedAt": observed_at, "payload": {k: parse_value(k, v) for k, v in zip(FIELDS[template], values)}}
+            record = {"institutionCode": code, "kind": template, "observedAt": observed_at, "payload": {k: parse_value(k, v, template) for k, v in zip(FIELDS[template], values)}}
         if not STAMP.fullmatch(observed_at):
             raise ValueError("INVALID_OBSERVATION_TIME")
         datetime.fromisoformat(observed_at.replace("Z", "+00:00"))

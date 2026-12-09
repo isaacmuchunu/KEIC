@@ -45,3 +45,15 @@ class SpreadsheetTests(unittest.TestCase):
             parse_upload(csv_bytes([H,R[:-1]+["PRIMARY|PRIMARY"]]),"CSV","SCHOOL_MASTER")
         with self.assertRaises(ValueError):
             parse_upload(csv_bytes([H,R[:-1]+["TVET"]]),"CSV","SCHOOL_MASTER")
+
+    def test_pathway_formats_preserve_conditional_nulls(self):
+        from keic_analytics.spreadsheets import header
+        h = header("PATHWAY")
+        demand = ["DEMO-SCHOOL-001","2026-02-01T00:00:00Z","DEMAND","G9","STEM","DEMO-STEM-01",30,20,5,None,None,None,None,None,None]
+        offer = ["DEMO-SCHOOL-001","2026-02-01T00:00:00Z","OFFER","G10","STEM","DEMO-STEM-01",None,None,None,25,20,4,3,2,1]
+        for fmt, encoder in [("CSV",csv_bytes),("XLSX",xlsx_bytes)]:
+            rows = parse_upload(encoder([h,demand,offer]),fmt,"PATHWAY")["rows"]
+            self.assertEqual(rows[0]["payload"]["demand"],30)
+            self.assertIsNone(rows[0]["payload"]["capacity"])
+            self.assertEqual(rows[1]["payload"]["teacherRequired"],4)
+            self.assertIsNone(rows[1]["payload"]["demand"])
