@@ -6,7 +6,7 @@ async function mock(page:Page,role:string){
   const url=new URL(route.request().url()),root=url.searchParams.get('rootId')!;calls.push(root);
   const allowed=fixtureAllowedRoots(role);
   if(!allowed.includes(root)){await route.fulfill({status:404,json:{}});return}
-  await route.fulfill({json:report(root,fixtureValues[root])});
+  await route.fulfill({json:report(root,fixtureValues[root],url.searchParams.get('geometryMode')==='NONE'?'NONE':'FULL')});
  });
  return calls;
 }

@@ -8,7 +8,7 @@ export function useScopedResource<T>(key:string,enabled:boolean,load:(signal:Abo
  loader.current=load;logout.current=onLogout;
  const requestKey=JSON.stringify([key,revision]);
  useEffect(()=>{
-  if(!enabled)return;
+  if(!enabled){setState(null);return;}
   const ac=new AbortController();
   loader.current(ac.signal).then(data=>{
    if(!ac.signal.aborted)setState({key:requestKey,data});

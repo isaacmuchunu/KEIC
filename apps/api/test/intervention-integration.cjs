@@ -91,7 +91,7 @@ test('E11 evidence-bound proposal, revision, distinct approvals and monetary aut
  assert.equal((await exec.read(author.id,i.id,scope)).tasks[0].state,'COMPLETED');
  assert.equal(await db.outcomeVerification.count({where:{interventionId:i.id}}),0);
  const verifier=await db.principal.create({data:{issuer:'https://keic.invalid/test',subject:'demo-e11-verifier'}});
- await db.roleAssignment.create({data:{principalId:verifier.id,organisationId:r.organisationId,roleId:r.roleId,institutionId:school.id,authorityScheme:'DEMO',validFrom:new Date('2026-01-01'),grantedBy:'fixture',entitlements:{create:{domain:'WORKFORCE',purpose:'DEMO',sensitivity:'INTERNAL'}}}});
+ const verifierAssignment=await db.roleAssignment.create({data:{principalId:verifier.id,organisationId:r.organisationId,roleId:r.roleId,institutionId:school.id,authorityScheme:'DEMO',validFrom:new Date('2026-01-01'),grantedBy:'fixture',entitlements:{create:{domain:'WORKFORCE',purpose:'DEMO',sensitivity:'INTERNAL'}}}});
  const outcomes=new InterventionOutcomeService(risk,service);
  const vq={...common,expectedVersion:13,followupId:baseline.indicatorId,decision:'ACCEPTED',limitations:'Observational synthetic result; no causal claim.',evidenceReviewed:true};
  await assert.rejects(()=>outcomes.verify(author.id,i.id,vq),e=>e.getStatus()===403);
@@ -110,11 +110,14 @@ test('E11 evidence-bound proposal, revision, distinct approvals and monetary aut
  for(let k=0;k<10;k++){const result=await worker.once();if(result==='IDLE')break;assert.equal(result,'DELIVERED');}
  const baseIndicator=await db.analyticalSnapshot.findUniqueOrThrow({where:{id:baseline.indicatorId}});
  const followup=await db.analyticalSnapshot.findFirstOrThrow({where:{publicationId:pub.publicationId,definitionId:baseIndicator.definitionId,periodId:period.id,institutionId:school.id,dimensionKey:baseIndicator.dimensionKey,purpose:'DEMO'}});
- const outcome=await outcomes.verify(verifier.id,i.id,{...vq,followupId:followup.id});
+ const candidates=await ws.outcomeDetail(verifier.id,verifierAssignment.id,i.id,wq);
+ assert.equal(candidates.canVerify,true);assert.ok(candidates.candidates.some(x=>x.id===followup.id));
+ assert.equal((await ws.outcomeDetail(author.id,a.id,i.id,wq)).canVerify,false);
+ const outcome=await ws.outcomeVerify(verifier.id,verifierAssignment.id,i.id,{...wq,...vq,followupId:followup.id});
  assert.equal(outcome.state,'VERIFIED');assert.equal(outcome.measurement.targetMet,true);assert.equal(outcome.measurement.followup,'90.000000');assert.equal(outcome.measurement.change.absoluteChange,'20.000000');
  await assert.rejects(()=>db.outcomeVerification.update({where:{id:outcome.outcomeId},data:{conclusion:'rewrite'}}));
- assert.equal((await outcomes.correct(verifier.id,i.id,{...common,expectedVersion:14,action:'close'})).state,'CLOSED');
- assert.equal((await outcomes.correct(verifier.id,i.id,{...common,expectedVersion:15,action:'reopen'})).state,'IN_PROGRESS');
+ assert.equal((await ws.outcomeCorrect(verifier.id,verifierAssignment.id,i.id,{...wq,...common,expectedVersion:14,action:'close'})).state,'CLOSED');
+ assert.equal((await ws.outcomeCorrect(verifier.id,verifierAssignment.id,i.id,{...wq,...common,expectedVersion:15,action:'reopen'})).state,'IN_PROGRESS');
  const reopened=(await exec.read(author.id,i.id,scope)).tasks[0];assert.equal(reopened.attempt,2);assert.equal(reopened.state,'PENDING');assert.equal(reopened.evidence.length,1);
  await exec.task(author.id,i.id,task.id,{...common,expectedVersion:16,taskVersion:reopened.version,action:'start'});
  await assert.rejects(()=>exec.task(author.id,i.id,task.id,{...common,expectedVersion:17,taskVersion:reopened.version+1,action:'complete'}),e=>e.getStatus()===409);
@@ -137,6 +140,7 @@ test('E11 evidence-bound proposal, revision, distinct approvals and monetary aut
  assert.equal(register.items.length,1);assert.equal(register.readOnly,true);assert.equal(register.eligibleCases.length,0);
  const read=await ws.interventionDetail(national.id,nationalAssignment.id,i.id,nq);assert.equal(read.readOnly,true);assert.equal(read.actions.length,0);assert.equal(read.authorities.length,0);
  const oversight=await ws.executionDetail(national.id,nationalAssignment.id,i.id,nq);assert.equal(oversight.readOnly,true);assert.equal(oversight.canAssign,false);assert.equal(oversight.canComplete,false);assert.ok(oversight.tasks.every(t=>!t.canStart&&!t.canRecord&&!t.canComplete));
+ const observed=await ws.outcomeDetail(national.id,nationalAssignment.id,i.id,nq);assert.equal(observed.readOnly,true);assert.equal(observed.canVerify,false);assert.equal(observed.items.length,1);
  await assert.rejects(()=>ws.interventionAction(national.id,nationalAssignment.id,i.id,{...nq,expectedVersion:17,action:'cancel',rationale:'Unauthorized geographic mutation'}),e=>e.getStatus()===404);
  }finally{await db.$disconnect();}
 });

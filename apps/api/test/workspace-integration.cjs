@@ -12,6 +12,10 @@ test('workspace context isolates national, county, subcounty and institution ass
  const q={rootId:root.id,periodId:period.id,publicationVersion:pub.version,domain:'LEARNERS',purpose:'DEMO',metric:'reported_enrolment'};
  const context=await service.bootstrap(scde.id);assert.equal(context.contexts.length,1);assert.equal(context.contexts[0].root.id,sub.id);assert.deepEqual(context.contexts[0].grants.map(g=>g.domain),['LEARNERS']);
  assert.equal((await service.report(national.id,n.id,q)).items.length,47);
+ const tableOnly=await service.report(national.id,n.id,{...q,geometryMode:'NONE'});
+ assert.equal(tableOnly.geometryMode,'NONE');assert.equal(tableOnly.geometry.features.length,0);assert.equal(tableOnly.rootGeometry,null);assert.equal(tableOnly.items.length,47);
+ assert.deepEqual(tableOnly.total,(await service.report(national.id,n.id,q)).total);
+ await assert.rejects(()=>service.exportReport(county.id,c.id,q),e=>e.getStatus()===404);
  const cr=await service.report(county.id,c.id,{...q,rootId:kiambu.id});assert.equal(cr.groupBy,'SUBCOUNTY');assert.deepEqual(cr.items.map(x=>x.id),[sub.id]);
  const sr=await service.report(scde.id,a.id,{...q,rootId:sub.id});assert.equal(sr.groupBy,'INSTITUTION');assert.equal(sr.items.length,2);assert.equal(sr.geometry.features.length,0);
  await assert.rejects(()=>service.report(county.id,c.id,q),e=>e.getStatus()===404);
