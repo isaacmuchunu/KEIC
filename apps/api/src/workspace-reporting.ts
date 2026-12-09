@@ -40,9 +40,10 @@ export async function reportDetail(tx:Prisma.TransactionClient,s:ReportingScope,
 }
 export async function reportCreate(tx:Prisma.TransactionClient,s:ReportingScope,q:ReportCreate&ReportQuery,quality:Quality){
  if(!s.can('report:draft'))throw new NotFoundException();if(q.title.trim().length<5)throw new BadRequestException('Report title required');
- let familyId=randomUUID(),revision=1;
+ let familyId:string=randomUUID(),revision=1;
  if(q.predecessorId){const prev=await find(tx,s,q.predecessorId);if(prev.authorId!==s.actor||prev.successor||!['REJECTED','PUBLISHED'].includes(prev.state)||prev.metric!==q.metric||prev.template!==q.template)throw new ConflictException('Cannot revise this report');familyId=prev.familyId;revision=prev.revision+1;}
  const payload=await quality(q),digest=reportDigest(payload);
+ if(q.predecessorId){const prev=await find(tx,s,q.predecessorId);if(prev.dimensions!==payload.dimensions)throw new ConflictException('Revision must preserve indicator dimensions');}
  const r=await tx.reportDocument.create({data:{...scope(s),familyId,revision,predecessorId:q.predecessorId,publicationVersion:q.publicationVersion,metric:q.metric,dimensions:payload.dimensions,title:q.title.trim(),template:q.template,authorId:s.actor,payload:payload as unknown as Prisma.InputJsonValue,digest}});
  await tx.auditEvent.create({data:{actor:s.actor,action:'workspace.reports.create',target:r.id,detail:{...audit(s),revision,digest,publicationVersion:r.publicationVersion}}});
  return {id:r.id,state:r.state,version:r.version,synthetic:true};
