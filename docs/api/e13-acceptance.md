@@ -22,3 +22,6 @@ No claim of actual stakeholder approval, production readiness, WCAG conformance 
 
 ## Post-acceptance hardening
 Added solver provenance revalidation and an immutable scoped model-monitoring ledger with portfolio selection and explicit checks. Expanded tests include generated scenario approval, idempotency provenance collision, monitoring denial, stale source, immutable check history and browser confirmation. These are new candidate changes; verify current head CI before recording final combined acceptance. Formal P0/P1 sign-off remains open.
+
+### Reproducible browser evidence
+Frontend CI now publishes a synthetic-only `keic-browser-acceptance-evidence` artifact: Playwright HTML report, JUnit results, desktop allocation/model monitoring captures, mobile area comparison capture, and failure screenshots/traces. Retention 14 days. These browser tests use intercepted HTTP with synthetic data, not an approved external IdP or live API. Inspect the artifact and record actual accessibility/security/UAT outcomes separately. No official stakeholder signatures or measured production SLOs are asserted.

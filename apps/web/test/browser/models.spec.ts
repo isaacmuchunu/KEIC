@@ -29,5 +29,6 @@ test('portfolio monitoring requires selection and confirmation, records stale ev
  await expect(page.getByRole('button',{name:'Run evidence checks'})).toBeDisabled();
  await page.getByLabel('Record these evidence-monitoring checks in the audit history').check();await page.getByRole('button',{name:'Run evidence checks'}).click();
  await expect(page.getByText('1 monitoring checks recorded.')).toBeVisible();await expect(page.getByText('Publication superseded',{exact:true})).toBeVisible();expect(calls).toBe(1);
+ await test.info().attach('desktop-model-monitoring',{body:await page.screenshot({fullPage:true}),contentType:'image/png'});
  await expect(page.getByRole('row').filter({hasText:modelRecord.title}).first()).toContainText('Approved');
 });

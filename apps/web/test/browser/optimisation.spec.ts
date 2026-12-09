@@ -10,5 +10,6 @@ test('allocation uses scoped workforce baseline and clears result when assumptio
  await page.goto('/test/browser/fixture.html?role=tsc');await page.getByRole('button',{name:'Scenario planning',exact:true}).click();await page.getByLabel('Staff category *').fill('ALL');await page.getByLabel('Measure unit *').selectOption('HEADCOUNT');await page.getByRole('button',{name:'Optimise allocation',exact:true}).click();
  await page.getByLabel('Budget ceiling (KES)').fill('500');await page.getByLabel('Maximum transferred teachers').fill('5');await page.getByLabel('Cost per transfer (KES)').fill('100');await page.getByRole('button',{name:'Generate allocation proposal'}).click();
  await expect(page.getByText('Remaining stress shortage',{exact:true})).toBeVisible();expect(calls).toBe(1);await expect(page.getByRole('button',{name:'Save generated comparison'})).toBeDisabled();
+ await test.info().attach('desktop-allocation-proposal',{body:await page.screenshot({fullPage:true}),contentType:'image/png'});
  await page.getByLabel('Budget ceiling (KES)').fill('400');await expect(page.getByRole('button',{name:'Save generated comparison'})).toHaveCount(0);
 });
