@@ -1123,3 +1123,54 @@ model QaVisitEvent {
   createdAt DateTime @default(now())
   @@unique([visitId,sequence])
 }
+
+enum ReportDocumentState {
+ DRAFT
+ SUBMITTED
+ APPROVED
+ REJECTED
+ PUBLISHED
+}
+
+model ReportDocument {
+ id String @id @default(uuid())
+ familyId String
+ revision Int
+ predecessorId String? @unique
+ predecessor ReportDocument? @relation("ReportHistory", fields:[predecessorId], references:[id], onDelete: Restrict)
+ successor ReportDocument? @relation("ReportHistory")
+ organisationId String
+ rootId String
+ periodId String
+ domain Domain
+ purpose String
+ publicationVersion Int
+ metric String
+ dimensions String
+ title String
+ template String
+ authorId String
+ state ReportDocumentState @default(DRAFT)
+ version Int @default(0)
+ payload Json
+ digest String
+ createdAt DateTime @default(now())
+ events ReportDocumentEvent[]
+ @@unique([familyId,revision])
+ @@index([organisationId,rootId,periodId,domain,purpose])
+}
+
+model ReportDocumentEvent {
+ id String @id @default(uuid())
+ documentId String
+ document ReportDocument @relation(fields:[documentId],references:[id],onDelete:Restrict)
+ sequence Int
+ actorId String
+ assignmentId String
+ action String
+ fromState ReportDocumentState
+ toState ReportDocumentState
+ rationale String
+ createdAt DateTime @default(now())
+ @@unique([documentId,sequence])
+}
