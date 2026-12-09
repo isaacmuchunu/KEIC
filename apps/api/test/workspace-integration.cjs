@@ -51,16 +51,6 @@ test('workspace context isolates national, county, subcounty and institution ass
  await assert.rejects(()=>service.report(county.id,outside.id,schoolQuery),e=>e.getStatus()===404);
  await db.roleAssignment.update({where:{id:outside.id},data:{revokedAt:new Date()}});
  await assert.rejects(()=>service.report(scde.id,a.id,{...schoolQuery,domain:'WORKFORCE',metric:'teacher_coverage',dimensions:'{"staffCategory":"ALL","measureUnit":"HEADCOUNT"}'}),e=>e.getStatus()===404);
- const riskCase=await db.riskCase.findFirstOrThrow({where:{institutionId:school.id,rule:{domain:'WORKFORCE'}}});
- const riskQ={...sq,domain:'WORKFORCE',periodId:riskCase.periodId};
- const nationalRisk=await service.caseDetail(national.id,n.id,riskCase.id,{...riskQ,rootId:root.id});
- assert.equal(nationalRisk.readOnly,true);assert.equal(nationalRisk.actions.length,0);assert.ok(nationalRisk.evidence.length>0);
- await assert.rejects(()=>service.caseAction(national.id,n.id,riskCase.id,{...riskQ,rootId:root.id,action:'verify',expectedVersion:riskCase.version,rationale:'Synthetic unauthorized change'}),e=>e.getStatus()===404);
- await assert.rejects(()=>service.caseDetail(scde.id,a.id,riskCase.id,{...riskQ,rootId:sub.id}),e=>e.getStatus()===404);
- const direct=await db.roleAssignment.findFirstOrThrow({where:{principalId:hoi.id,institutionId:school.id}});
- const directRisk=await service.caseDetail(hoi.id,direct.id,riskCase.id,{...riskQ,rootId:school.id});
- assert.equal(directRisk.readOnly,false);assert.equal(directRisk.case.version,riskCase.version);
- await assert.rejects(()=>service.caseAction(hoi.id,direct.id,riskCase.id,{...riskQ,rootId:school.id,action:'assign',expectedVersion:Math.max(0,riskCase.version-1),rationale:'Synthetic stale change',ownerId:hoi.id,dueAt:new Date(Date.now()+86400000).toISOString()}),e=>e.getStatus()===409);
  const hc=(await service.bootstrap(hoi.id)).contexts.find(x=>x.root.tier==='INSTITUTION');assert.ok(hc);
  assert.equal((await service.report(hoi.id,hc.id,{...q,rootId:hc.root.id})).kind,'INSTITUTION');
 }finally{await db.$disconnect()}});

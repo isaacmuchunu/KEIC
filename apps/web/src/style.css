@@ -4,7 +4,6 @@
 @source "./main.tsx";
 @source "./Workspace.tsx";
 @source "./Sections.tsx";
-@source "./CaseInvestigation.tsx";
 @source "./components";
 @theme {
  --color-keic-navy: #20365e;
