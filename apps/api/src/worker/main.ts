@@ -1,6 +1,7 @@
 import {assertMaterialiserRole,assertRiskEvaluatorRole} from '../domain/service-role';
 import 'dotenv/config';
-import {assertSyntheticRuntime,assertDatabaseIdentity} from '../domain/runtime-boundary';
+import {assertDevelopmentRuntime,assertDatabaseIdentity,isHostedDev} from '../domain/runtime-boundary';
+import {assertHostedDevDatabase} from '../domain/hosted-dev';
 import {writeFile,rename,unlink} from 'node:fs/promises';
 import {PrismaClient} from '@prisma/client';
 import {setTimeout as delay} from 'node:timers/promises';
@@ -8,13 +9,14 @@ import {assertWorkerEnabled,OutboxWorker} from './outbox';
 import {materialise} from './materialise';
 import {riskWorker} from './risk-worker';
 async function main(){
- const runtime=assertSyntheticRuntime(process.env);assertWorkerEnabled();
+ const runtime=assertDevelopmentRuntime(process.env);assertWorkerEnabled();
+ const hosted=isHostedDev(process.env);if(hosted&&(!process.argv.includes('--once')||process.argv.includes('--risk')))throw Error('Hosted development supports one-shot materialisation only');
  const db=new PrismaClient();let stop=false;
  const shutdown=()=>{stop=true;};
  process.once('SIGINT',shutdown);process.once('SIGTERM',shutdown);
  try{
   await db.$connect();const [identity]=await db.$queryRaw<{name:string;schema:string}[]>`SELECT current_database() AS name,current_schema() AS schema`;assertDatabaseIdentity(runtime.databaseName,identity);
-  if(process.argv.includes('--risk'))await assertRiskEvaluatorRole(db);else await assertMaterialiserRole(db);
+  if(hosted)await assertHostedDevDatabase(db,process.env);else if(process.argv.includes('--risk'))await assertRiskEvaluatorRole(db);else await assertMaterialiserRole(db);
   const worker=process.argv.includes('--risk')?riskWorker(db,process.env.KEIC_RISK_WORKER_PRINCIPAL_ID??''):new OutboxWorker(db,materialise);
   do{
    const result=await worker.once();

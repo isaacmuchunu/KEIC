@@ -3,6 +3,9 @@ const {PrismaClient}=require('@prisma/client');
 const db=new PrismaClient();
 const counties=['Mombasa','Kwale','Kilifi','Tana River','Lamu','Taita Taveta','Garissa','Wajir','Mandera','Marsabit','Isiolo','Meru','Tharaka Nithi','Embu','Kitui','Machakos','Makueni','Nyandarua','Nyeri','Kirinyaga','Muranga','Kiambu','Turkana','West Pokot','Samburu','Trans Nzoia','Uasin Gishu','Elgeyo Marakwet','Nandi','Baringo','Laikipia','Nakuru','Narok','Kajiado','Kericho','Bomet','Kakamega','Vihiga','Bungoma','Busia','Siaya','Kisumu','Homa Bay','Migori','Kisii','Nyamira','Nairobi'];
 (async()=>{if(process.env.NODE_ENV==='production'||process.env.KEIC_DISPOSABLE_DB!=='YES')throw Error('Disposable database only');
+ const {assertDevelopmentRuntime,isHostedDev}=require('../../dist/domain/runtime-boundary');
+ assertDevelopmentRuntime(process.env);
+ if(isHostedDev(process.env))await require('../../dist/domain/hosted-dev').assertHostedDevDatabase(db,process.env);
  await db.$transaction(async tx=>{
  const root=await tx.jurisdiction.upsert({where:{code:'DEMO-KE'},update:{},create:{code:'DEMO-KE',name:'Kenya (synthetic registry)',tier:'NATIONAL'}});
  const from=new Date('2026-01-01T00:00:00Z');
@@ -40,5 +43,5 @@ const counties=['Mombasa','Kwale','Kilifi','Tana River','Lamu','Taita Taveta','G
  await require('./pathway-catalogue.cjs')(tx,curriculum,from);
  await require('./inclusion-catalogue.cjs')(tx,from);
  await require('./competency-graph.cjs')(tx,curriculum,from);
- });console.log('Synthetic registry and non-login authorization fixture seeded.');
+ },{timeout:120000,maxWait:10000});console.log('Synthetic registry and non-login authorization fixture seeded.');
 })().catch(()=>{console.error('Synthetic seed failed');process.exitCode=1;}).finally(()=>db.$disconnect());

@@ -1,6 +1,7 @@
 // Reproduce the reviewed synthetic baseline byte-for-byte; never change its manifest to bypass a mismatch.
 const {spawnSync}=require('node:child_process');
-const {readFileSync,writeFileSync,mkdirSync,existsSync}=require('node:fs');
+const {readFileSync:readBytes,writeFileSync,mkdirSync,existsSync}=require('node:fs');
+const readFileSync=(file,encoding)=>{const b=Buffer.from(readBytes(file).toString('utf8').replace(/\r\n/g,'\n'),'utf8');return encoding?b.toString(encoding):b;};
 const {createHash}=require('node:crypto');
 const path=require('node:path');
 const base=path.join('prisma','baseline','20261208000000_initial');
@@ -15,7 +16,7 @@ function migrationCandidate(){
  }
  const r=spawnSync(process.execPath,[require.resolve('prisma/build/index.js'),'migrate','diff','--from-empty','--to-schema-datamodel',schema,'--script'],{encoding:'utf8',env:process.env});
  if(r.status!==0)throw Error('Baseline generation failed');
- const sql=r.stdout+'\n'+manifest.constraintOrder.map(n=>readFileSync(path.join(base,'constraints',n+'.sql'),'utf8')).join('\n');
+ const sql=r.stdout.replace(/\r\n/g,'\n')+'\n'+manifest.constraintOrder.map(n=>readFileSync(path.join(base,'constraints',n+'.sql'),'utf8')).join('\n');
  if(hash(sql)!==manifest.candidateSha256)throw Error('Baseline migration digest mismatch');
  const extension=path.join('prisma','baseline','20261209000000_pathways');
  const e17=readFileSync(schema,'utf8').replace('  connectivity ConnectivityFact?','  connectivity ConnectivityFact?\n  pathway PathwayFact?').replace(/(model SeniorPathwayReference \{[\s\S]*?)(  @@unique)/,'$1  combinations SeniorCombinationReference[]\n$2')+readFileSync(path.join(extension,'schema-addition.prisma'),'utf8');
