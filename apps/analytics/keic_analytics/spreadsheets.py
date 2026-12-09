@@ -9,6 +9,8 @@ import re
 import zipfile
 from datetime import datetime
 from openpyxl import load_workbook
+from openpyxl.utils.cell import coordinate_to_tuple
+from defusedxml.ElementTree import fromstring
 
 MAX_BYTES = 180_000
 MAX_ROWS = 500
@@ -70,6 +72,12 @@ def read_xlsx(blob, columns):
             if name.startswith("/") or "\\" in name or ".." in name.split("/") or any(x in low for x in ("vbaproject","externallinks","embeddings/","activex/","macrosheets/")):
                 raise ValueError("UNSAFE_WORKBOOK")
         for entry in entries:
+            if entry.filename.startswith('xl/worksheets/') and entry.filename.endswith('.xml'):
+                root = fromstring(archive.read(entry))
+                for cell in root.iter('{http://schemas.openxmlformats.org/spreadsheetml/2006/main}c'):
+                    row, col = coordinate_to_tuple(cell.attrib['r'])
+                    if not 1 <= row <= MAX_ROWS + 1 or not 1 <= col <= columns:
+                        raise ValueError('WORKSHEET_COORDINATE_LIMIT')
             if entry.filename.endswith(".rels"):
                 if re.search(rb'TargetMode\s*=\s*["\x27]External["\x27]', archive.read(entry), re.I):
                     raise ValueError("EXTERNAL_RELATIONSHIP")
@@ -84,7 +92,7 @@ def read_xlsx(blob, columns):
             raise ValueError("WORKSHEET_LIMIT")
         sheet.reset_dimensions()
         rows = []
-        for row in sheet.iter_rows():
+        for row in sheet.iter_rows(max_col=columns):
             if len(rows) > MAX_ROWS or len(row) != columns:
                 raise ValueError("WORKSHEET_LIMIT")
             if any(c.data_type in ("f", "e") for c in row):

@@ -70,6 +70,28 @@ jobs:
       - run: node --test test/reporting-integration.cjs
       - run: node --test test/forecast-integration.cjs
       - run: node --test test/scenario-integration.cjs
+      - uses: actions/setup-python@v5
+        with:
+          python-version: '3.12'
+      - name: Verify real spreadsheet service integration
+        working-directory: .
+        env:
+          KEIC_ANALYTICS_URL: http://127.0.0.1:8000
+          KEIC_ANALYTICS_TOKEN: ci-only-synthetic-parser-token-not-a-secret
+          KEIC_TEST_XLSX: /tmp/keic-ci-synthetic.xlsx
+        run: |
+          set -euo pipefail
+          python -m pip install -r apps/analytics/requirements.txt
+          (cd apps/analytics && python -m lib.synthetic.build_integration_workbook "$KEIC_TEST_XLSX")
+          (cd apps/analytics && exec python -m uvicorn keic_analytics.main:app --host 127.0.0.1 --port 8000 --no-access-log) &
+          parser_pid=$!
+          trap 'kill "$parser_pid" 2>/dev/null || true' EXIT
+          for i in $(seq 1 30); do
+            if curl --fail --silent http://127.0.0.1:8000/health >/dev/null; then break; fi
+            sleep 1
+          done
+          curl --fail --silent http://127.0.0.1:8000/health >/dev/null
+          (cd apps/api && node --test test/spreadsheet-integration.cjs)
       - uses: actions/upload-artifact@v4
         with:
           name: reviewed-candidate-migration

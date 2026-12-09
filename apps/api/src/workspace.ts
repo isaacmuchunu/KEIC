@@ -277,7 +277,7 @@ export class WorkspaceService{
  });}
  async dataFile(actor:string,assignmentId:string,q:DataFile){
   // Check authority before sending bytes to the private parser, then recheck in the write transaction.
-  const authorize=async(tx:Prisma.TransactionClient)=>{const s=await this.dataScope(tx,actor,assignmentId,q),source=await tx.dataSource.findFirst({where:{id:q.sourceId,enabled:true,...sourceFilter(s)}});if(!source||!sourceSubmitAllowed(s,source))throw new NotFoundException();return {s,source};};
+  const authorize=async(tx:Prisma.TransactionClient)=>{const s=await this.dataScope(tx,actor,assignmentId,q),source=await tx.dataSource.findFirst({where:{id:q.sourceId,enabled:true,...sourceFilter(s)}});if(!source||!sourceSubmitAllowed(s,source))throw new NotFoundException();const now=new Date(),contract=await tx.sourceContract.findFirst({where:{id:q.contractId,sourceId:source.id,approvedBy:{not:null},validFrom:{lte:now},OR:[{validUntil:null},{validUntil:{gt:now}}]}});if(!contract)throw new NotFoundException();return {s,source};};
   await this.run(actor,authorize);
   const parsed=await parseSpreadsheet(q);
   return this.dataWrite(actor,async tx=>{
