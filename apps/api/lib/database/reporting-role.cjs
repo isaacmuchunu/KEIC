@@ -97,4 +97,4 @@ const statements=[
  'GRANT USAGE ON SCHEMA keic_reporting TO '+reader,
  'GRANT EXECUTE ON FUNCTION '+signature+' TO '+reader
 ];
-module.exports={executor,reader,signature,statements};
+module.exports={executor,reader,signature,statements,sql};

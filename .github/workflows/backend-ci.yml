@@ -45,6 +45,10 @@ jobs:
         with:
           node-version: 22
       - run: pnpm install --no-frozen-lockfile
+      - name: HA manifest policy regression
+        working-directory: .
+        run: node --test infra/production/render-ha.test.cjs
+      - run: node --check lib/database/pooled-gateway.cjs
       - run: pnpm prisma:validate
       - run: pnpm prisma:generate
       - run: pnpm test
@@ -119,6 +123,15 @@ jobs:
           set -euo pipefail
           node scripts/provision-reporting.cjs
           node --test test/database-reporting-integration.cjs
+      - name: Authenticated pooled connection isolation
+        run: |
+          set -euo pipefail
+          export KEIC_POOL_DB_PASSWORD="$(openssl rand -hex 32)"
+          export KEIC_POOL_SIGNING_KEY="$(openssl rand -hex 32)"
+          echo "::add-mask::$KEIC_POOL_DB_PASSWORD"
+          echo "::add-mask::$KEIC_POOL_SIGNING_KEY"
+          node scripts/provision-pool-gateway.cjs
+          node --test test/pooled-gateway-integration.cjs
       - name: Dedicated schema deployment rehearsal (empty database, no seed)
         env:
           PG_CONTAINER: ${{ job.services.postgres.id }}
@@ -177,6 +190,18 @@ jobs:
         with:
           name: synthetic-recovery-evidence
           path: apps/api/recovery-evidence.json
+          if-no-files-found: error
+      - name: Physical streaming replication, fenced promotion and point-in-time recovery
+        env:
+          KEIC_HA_REHEARSAL: DISPOSABLE_CI
+        run: |
+          set -euo pipefail
+          bash -n scripts/ha-rehearsal.sh
+          bash scripts/ha-rehearsal.sh | tee ha-recovery-evidence.json
+      - uses: actions/upload-artifact@v4
+        with:
+          name: synthetic-physical-recovery-evidence
+          path: apps/api/ha-recovery-evidence.json
           if-no-files-found: error
       - uses: actions/upload-artifact@v4
         with:
