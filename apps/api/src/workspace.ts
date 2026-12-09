@@ -1,3 +1,4 @@
+import {retainSyntheticEvidence} from './domain/evidence-storage';
 import {Controller,Get,Post,Body,Param,Query,Req,UseGuards,Injectable,ForbiddenException,NotFoundException,BadRequestException,ConflictException,ServiceUnavailableException,ParseUUIDPipe,Header} from '@nestjs/common';
 import {ApiTags,ApiBearerAuth,IntersectionType} from '@nestjs/swagger';
 import {Domain,Prisma,Tier} from '@prisma/client';
@@ -286,6 +287,7 @@ export class WorkspaceService{
   return this.dataWrite(actor,async tx=>{
    const {s,source}=await authorize(tx),rows=await resolveSpreadsheetRows(tx,s,parsed,source.identifierScheme);
    if(!rowsAllowed(s,rows))throw new NotFoundException();
+   await retainSyntheticEvidence(q.contentBase64,parsed.provenance.sha256);
    return new IngestionService(this.db,new AccessService(this.db)).create(actor,{sourceId:q.sourceId,contractId:q.contractId,domain:q.domain,purpose:q.purpose,idempotencyKey:q.idempotencyKey,rows},tx,parsed.provenance,assignmentId);
   });
  }
