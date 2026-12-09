@@ -1,0 +1,47 @@
+
+model GovernedModelVersion {
+ id String @id @default(uuid())
+ evaluationId String @unique
+ evaluation ModelEvaluation @relation(fields:[evaluationId],references:[id],onDelete:Restrict)
+ familyKey String
+ release Int
+ authorId String
+ requestId String
+ card Json
+ cardDigest String
+ state String @default("DRAFT")
+ revision Int @default(0)
+ createdAt DateTime @default(now())
+ events GovernedModelEvent[]
+ checks GovernedModelCheck[]
+ @@unique([familyKey,release])
+ @@unique([authorId,requestId])
+}
+
+model GovernedModelEvent {
+ id String @id @default(uuid())
+ modelId String
+ model GovernedModelVersion @relation(fields:[modelId],references:[id],onDelete:Restrict)
+ sequence Int
+ actorId String
+ assignmentId String
+ action String
+ rationale String
+ createdAt DateTime @default(now())
+ @@unique([modelId,sequence])
+}
+
+model GovernedModelCheck {
+ id String @id @default(uuid())
+ modelId String
+ model GovernedModelVersion @relation(fields:[modelId],references:[id],onDelete:Restrict)
+ actorId String
+ assignmentId String
+ modelRevision Int
+ publicationVersion Int
+ status String
+ evidence Json
+ evidenceDigest String
+ createdAt DateTime @default(now())
+ @@index([modelId,createdAt])
+}

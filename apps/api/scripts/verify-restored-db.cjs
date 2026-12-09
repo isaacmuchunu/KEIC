@@ -56,6 +56,13 @@ async function snapshot(db){
   for(const table of ['Institution','RawImportRecord','FactRevision','DataPublication','AuditEvent','ReportDocument'])assert.ok(sa.tables[table]?.count>0,'Missing exercised table '+table);
   stage='immutability';const row=await restore.rawImportRecord.findFirstOrThrow();
   await assert.rejects(()=>restore.rawImportRecord.update({where:{id:row.id},data:{payloadHash:'restore-tamper'}}));
+  stage='restored-model-immutability';
+  const model=await restore.governedModelVersion.findFirst();
+  if(model)await assert.rejects(()=>restore.governedModelVersion.update({where:{id:model.id},data:{cardDigest:'0'.repeat(64)}}));
+  const event=await restore.governedModelEvent.findFirst();
+  if(event)await assert.rejects(()=>restore.governedModelEvent.update({where:{id:event.id},data:{rationale:'Tampered restored event'}}));
+  const check=await restore.governedModelCheck.findFirst();
+  if(check)await assert.rejects(()=>restore.governedModelCheck.update({where:{id:check.id},data:{evidenceDigest:'0'.repeat(64)}}));
   stage='restored-rls';const batch=await restore.importBatch.findFirstOrThrow();
   await restore.$transaction(async tx=>{
    await tx.$executeRawUnsafe('SET LOCAL ROLE keic_runtime');
