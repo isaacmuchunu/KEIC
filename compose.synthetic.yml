@@ -55,11 +55,12 @@ services:
       retries: 15
   db-init:
     build: ./apps/api
-    command: ["sh", "-c", "node scripts/verify-db.cjs && node scripts/seed.cjs && node scripts/provision-api.cjs && node scripts/provision-materialiser.cjs && node scripts/provision-reporting.cjs"]
+    command: ["sh", "-c", "node scripts/verify-db.cjs && node scripts/seed.cjs && node scripts/provision-api.cjs && node scripts/provision-materialiser.cjs && node scripts/provision-risk.cjs && node scripts/provision-reporting.cjs"]
     environment:
       <<: *api-env
       KEIC_API_DB_PASSWORD: ${KEIC_API_DB_PASSWORD:?Set independent API database password}
       KEIC_WORKER_DB_PASSWORD: ${KEIC_WORKER_DB_PASSWORD:?Set independent worker database password}
+      KEIC_RISK_WORKER_DB_PASSWORD: ${KEIC_RISK_WORKER_DB_PASSWORD:?Set independent risk evaluator password}
     networks: [data]
     depends_on:
       db:
@@ -95,8 +96,48 @@ services:
     build: ./apps/api
     command: ["node", "dist/worker/main.js"]
     environment:
-      <<: *api-env
+      NODE_ENV: development
+      KEIC_RELEASE_MODE: SYNTHETIC
+      KEIC_DISPOSABLE_DB: "YES"
+      KEIC_DISPOSABLE_DB_NAME: keic_synthetic
+      KEIC_SYNTHETIC_IMPORTS: "true"
+      KEIC_SYNTHETIC_PUBLICATION: "true"
+      KEIC_SYNTHETIC_WORKER: "true"
+      KEIC_SYNTHETIC_RISK: "true"
       DATABASE_URL: postgresql://keic_materialiser:${KEIC_WORKER_DB_PASSWORD:?Set independent worker database password}@db:5432/keic_synthetic?connection_limit=4
+    networks: [data]
+    depends_on:
+      db-init:
+        condition: service_completed_successfully
+    read_only: true
+    tmpfs: ["/tmp"]
+    security_opt: ["no-new-privileges:true"]
+    cap_drop: [ALL]
+    mem_limit: 512m
+    pids_limit: 96
+    init: true
+    restart: on-failure:3
+    healthcheck:
+      test: ["CMD", "node", "-e", "const t=JSON.parse(require('node:fs').readFileSync('/tmp/keic-worker-heartbeat.json','utf8')).at;const age=Date.now()-t;if(!Number.isFinite(age)||age<0||age>150000)process.exit(1)"]
+      interval: 10s
+      timeout: 3s
+      retries: 18
+      start_period: 15s
+  risk-worker:
+    profiles: [risk]
+    build: ./apps/api
+    command: ["node", "dist/worker/main.js", "--risk"]
+    environment:
+      NODE_ENV: development
+      KEIC_RELEASE_MODE: SYNTHETIC
+      KEIC_DISPOSABLE_DB: "YES"
+      KEIC_DISPOSABLE_DB_NAME: keic_synthetic
+      KEIC_SYNTHETIC_IMPORTS: "true"
+      KEIC_SYNTHETIC_PUBLICATION: "true"
+      KEIC_SYNTHETIC_WORKER: "true"
+      KEIC_SYNTHETIC_RISK: "true"
+      KEIC_RISK_WORKER_PRINCIPAL_ID: ${KEIC_RISK_WORKER_PRINCIPAL_ID:-}
+      DATABASE_URL: postgresql://keic_risk_evaluator:${KEIC_RISK_WORKER_DB_PASSWORD:?Set independent risk evaluator password}@db:5432/keic_synthetic?connection_limit=4
     networks: [data]
     depends_on:
       db-init:

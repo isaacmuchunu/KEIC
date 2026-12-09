@@ -64,7 +64,7 @@ export class RiskService{
   await this.authorise(tx,actor,q,'risk:case:read');
   const latest=await tx.dataPublication.findFirst({where:{synthetic:true},orderBy:{version:'desc'}});
   const issues=latest?await tx.riskEvaluation.findMany({where:{result:{in:['INSUFFICIENT_DATA','SUPPRESSED']},ruleVersion:{rule:{domain:q.domain,purpose:q.purpose,scopeKey:'INSTITUTION:'+q.institutionId,code:{startsWith:'DEMO-RISK-'}}},indicator:{publicationId:latest.id,institutionId:q.institutionId,purpose:q.purpose}},select:{id:true,result:true,explanation:true,evaluatedAt:true,ruleVersionId:true,indicatorId:true},orderBy:{evaluatedAt:'desc'},take:101}):[];
-  await tx.auditEvent.create({data:{actor,action:'risk.quality.read',target:q.institutionId,detail:{purpose:q.purpose,domain:q.domain,count:Math.min(issues.length,100)}}});
+  await tx.auditEvent.createMany({data:{actor,action:'risk.quality.read',target:q.institutionId,detail:{purpose:q.purpose,domain:q.domain,count:Math.min(issues.length,100)}}});
   return {items:issues.slice(0,100),truncated:issues.length>100,publicationVersion:latest?.version??null,synthetic:true,classification:'DATA_QUALITY_NOT_SUBSTANTIVE_RISK'};
  });}
  async draft(actor:string,q:Draft,existingTx?:Prisma.TransactionClient){const work=async(tx:Prisma.TransactionClient)=>{
@@ -81,7 +81,7 @@ export class RiskService{
   if(!threshold.isFinite()||threshold.lt(0))throw new BadRequestException('Invalid threshold');
   const family=await tx.riskRule.create({data:{code:'DEMO-RISK-'+randomUUID(),name:q.name,domain:q.domain,scopeKey:'INSTITUTION:'+q.institutionId,purpose:q.purpose}});
   const r=await tx.riskRuleVersion.create({data:{ruleId:family.id,version:1,definitionId:d.id,dimensionKey:canonical(filters),createdBy:actor,operator:q.operator,threshold,minimumCoverage:q.minimumCoverage,maxAgeHours:q.maxAgeHours,severity:q.severity,effectiveFrom:new Date()}});
-  await tx.auditEvent.create({data:{actor,action:'risk.rule.drafted',target:r.id,detail:{definitionId:d.id,domain:q.domain,purpose:q.purpose}}});
+  await tx.auditEvent.createMany({data:{actor,action:'risk.rule.drafted',target:r.id,detail:{definitionId:d.id,domain:q.domain,purpose:q.purpose}}});
   return {id:r.id,ruleId:family.id,state:r.state,synthetic:true};
  };return existingTx?work(existingTx):this.run(actor,work);}
  async revise(actor:string,id:string,q:Revision,existingTx?:Prisma.TransactionClient){const work=async(tx:Prisma.TransactionClient)=>{
@@ -90,14 +90,14 @@ export class RiskService{
   if(latest?.id!==r.id||r.state==='DRAFT')throw new ConflictException('Revision requires latest non-draft version');
   const threshold=new Prisma.Decimal(q.threshold);if(!threshold.isFinite()||threshold.lt(0))throw new BadRequestException('Invalid threshold');
   const next=await tx.riskRuleVersion.create({data:{ruleId:r.ruleId,version:r.version+1,definitionId:r.definitionId,dimensionKey:r.dimensionKey,createdBy:actor,operator:q.operator,threshold,minimumCoverage:q.minimumCoverage,maxAgeHours:q.maxAgeHours,severity:q.severity,effectiveFrom:new Date()}});
-  await tx.auditEvent.create({data:{actor,action:'risk.rule.revised',target:next.id,detail:{previousId:id}}});return {id:next.id,version:next.version,state:next.state,synthetic:true};
+  await tx.auditEvent.createMany({data:{actor,action:'risk.rule.revised',target:next.id,detail:{previousId:id}}});return {id:next.id,version:next.version,state:next.state,synthetic:true};
  };return existingTx?work(existingTx):this.run(actor,work);}
  async retire(actor:string,id:string,q:Decision,existingTx?:Prisma.TransactionClient){const work=async(tx:Prisma.TransactionClient)=>{
   await this.authorise(tx,actor,q,'risk:rule:approve');const r=await this.rule(tx,id,q);
   if(r.state!=='APPROVED'||r.createdBy===actor)throw new ConflictException('Independent retirement of approved rule required');
   const now=new Date();if(now<=r.effectiveFrom)throw new ConflictException('Retirement interval invalid');
   await tx.riskRuleVersion.update({where:{id},data:{state:'RETIRED',effectiveUntil:now}});
-  await tx.auditEvent.create({data:{actor,action:'risk.rule.retired',target:id,detail:{rationale:q.rationale}}});return {id,state:'RETIRED',synthetic:true};
+  await tx.auditEvent.createMany({data:{actor,action:'risk.rule.retired',target:id,detail:{rationale:q.rationale}}});return {id,state:'RETIRED',synthetic:true};
  };return existingTx?work(existingTx):this.run(actor,work);}
  async approve(actor:string,id:string,q:Decision,existingTx?:Prisma.TransactionClient){const work=async(tx:Prisma.TransactionClient)=>{
   await this.authorise(tx,actor,q,'risk:rule:approve');
@@ -111,7 +111,7 @@ export class RiskService{
   const updated=await tx.riskRuleVersion.update({where:{id},data:{state:'APPROVED',approvedBy:actor,approvedAt:now,effectiveFrom:now,approvalRationale:q.rationale}});
   const latest=await tx.dataPublication.findFirst({where:{synthetic:true},orderBy:{version:'desc'}});
   if(latest)await tx.outboxEvent.create({data:{eventType:'risk.snapshots.ready',aggregateType:'RiskRuleVersion',aggregateId:id,aggregateVersion:r.version,payload:{publicationId:latest.id,publicationVersion:latest.version,synthetic:true}}});
-  await tx.auditEvent.create({data:{actor,action:'risk.rule.approved',target:id,detail:{rationale:q.rationale,synthetic:true}}});return {id,state:updated.state,synthetic:true};
+  await tx.auditEvent.createMany({data:{actor,action:'risk.rule.approved',target:id,detail:{rationale:q.rationale,synthetic:true}}});return {id,state:updated.state,synthetic:true};
  };return existingTx?work(existingTx):this.run(actor,work);}
  async evaluate(actor:string,id:string,q:Evaluate,existingTx?:Prisma.TransactionClient){const work=async(tx:Prisma.TransactionClient)=>{
   await this.authorise(tx,actor,q,'risk:evaluate');
@@ -154,7 +154,7 @@ export class RiskService{
    }
   }
   const e=await tx.riskEvaluation.create({data:{ruleVersionId:id,indicatorId:s.id,result:evaluation.result,observedValue:evaluation.observedValue,coverage:evaluation.coverage,explanation:evaluation.reason,evaluatedBy:actor,confidenceLabel:evaluation.result==='BREACH'?'DETERMINISTIC_UNVERIFIED':null,caseId}});
-  await tx.auditEvent.create({data:{actor,action:'risk.evaluated',target:e.id,detail:{ruleVersionId:id,indicatorId:s.id,result:e.result,caseId}}});
+  await tx.auditEvent.createMany({data:{actor,action:'risk.evaluated',target:e.id,detail:{ruleVersionId:id,indicatorId:s.id,result:e.result,caseId}}});
   return {id:e.id,result:e.result,reason:e.explanation,caseId,synthetic:true,humanVerificationRequired:e.result==='BREACH'};
  };return existingTx?work(existingTx):this.run(actor,work);}
 }

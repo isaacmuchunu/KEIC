@@ -39,6 +39,7 @@ pnpm db:seed
 # Provision dedicated roles with independent secrets while using the disposable owner URL.
 node scripts/provision-api.cjs
 node scripts/provision-materialiser.cjs
+node scripts/provision-risk.cjs
 node scripts/provision-reporting.cjs
 # Switch DATABASE_URL to keic_api_synthetic before starting the application.
 pnpm start:dev
@@ -80,4 +81,4 @@ See [controlled pilot architecture](docs/architecture/e14-pilot.md) and [stakeho
 See [independent assessment plan](docs/assurance/assessment-plan.md) and [unexecuted UAT register](docs/assurance/uat-register.csv). Synthetic role and scale evidence does not authorize production.
 
 ## Database isolation engineering
-See [database service identity cutover](docs/architecture/production-database-isolation.md). The isolated stack requires independent `KEIC_API_DB_PASSWORD` and `KEIC_WORKER_DB_PASSWORD` in addition to the owner and parser secrets. Both default application services use non-owner identities. Dedicated schema-only deployment is separate from live activation; full per-principal API/write-path isolation and live deployment are not yet enabled.
+See [database service identity cutover](docs/architecture/production-database-isolation.md). The isolated stack requires independent `KEIC_API_DB_PASSWORD`  `KEIC_WORKER_DB_PASSWORD` and `KEIC_RISK_WORKER_DB_PASSWORD` in addition to the owner and parser secrets. Both default application services use non-owner identities. Dedicated schema-only deployment is separate from live activation; full per-principal API/write-path isolation and live deployment are not yet enabled.
