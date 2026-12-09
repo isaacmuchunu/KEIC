@@ -1,16 +1,11 @@
 import {useEffect,useState} from 'react';
 import {AlertCircle,RefreshCw} from 'lucide-react';
-import {api,ApiError,params} from './api';
-import type {Area,Context,Grant,Query} from './types';
-export type Section='priority'|'interventions'|'freshness';
+import {ApiError} from './lib/api/http';
+import {workspaceRepository} from './lib/api/workspace';
+import type {Context,Grant,Query,Priority,Interventions,Freshness,SectionResponse,SectionName} from './types';
+export type Section=SectionName;
 export const sectionNames:Record<Section,string>={priority:'Early warnings',interventions:'Interventions',freshness:'Data freshness'};
 export function allowedSections(context:Context,grant:Grant|undefined){if(!grant)return [];const direct=context.root.tier==='INSTITUTION';return (['priority','interventions','freshness'] as Section[]).filter(s=>grant.permissions.includes(s==='priority'?(direct?'risk:case:read':'risk:case:geographic:read'):s==='interventions'?(direct?'intervention:read':'intervention:geographic:read'):'source:read'))}
-interface Priority{activeCount:number;overdueCount:number;truncated?:boolean;items:{id:string;institution:{name:string}|null;rule:string;severity:string;state:string;assigned:boolean;overdue:boolean;reviewDueAt:string|null}[]}
-interface Counts{total:number;states:Record<string,number>;overdueTasks:number;acceptedCurrentOutcomes:number;estimatedApprovedCost:string}
-interface Interventions{total:Counts;items:{id:string;name:string;statistics:Counts}[]}
-interface Freshness{asOf:string;sources:{sourceCode:string;refreshHours:number|null;oldestObservedAt:string;latestObservedAt:string;reportingInstitutions:number;status:string;ageHours:number|null}[]}
-type Result=Priority|Interventions|Freshness;
-type Response={section:Section;root:Area;result:Result;synthetic:boolean};
 const human=(v:string)=>v.toLowerCase().replace(/_/g,' ').replace(/^./,c=>c.toUpperCase());
 const date=(s:string|null)=>s?new Date(s).toLocaleDateString('en-KE',{timeZone:'Africa/Nairobi'}):'—';
 const money=(s:string)=>new Intl.NumberFormat('en-KE',{style:'currency',currency:'KES'}).format(Number(s));
@@ -18,9 +13,9 @@ function Kpis({items}:{items:[string,string|number,string][]}){return <section c
 export function SectionView({section,context,grant,q,token,onLogout}:{section:Section;context:Context;grant:Grant;q:Query;token:string;onLogout:()=>void}){
  const query={rootId:q.rootId,periodId:q.periodId,publicationVersion:q.publicationVersion,domain:q.domain,purpose:q.purpose};
  const key=JSON.stringify([context.id,section,query]);
- const [state,setState]=useState<{key:string;response?:Response;error?:string}|null>(null),[retry,setRetry]=useState(0);
+ const [state,setState]=useState<{key:string;response?:SectionResponse;error?:string}|null>(null),[retry,setRetry]=useState(0);
  const allowed=allowedSections(context,grant).includes(section);
- useEffect(()=>{setState(null);if(!allowed||!q.periodId||!q.publicationVersion)return;const ac=new AbortController();api<Response>(token,'/workspace/'+context.id+'/sections/'+section+'?'+params(query),ac.signal).then(r=>{if(ac.signal.aborted)return;if(r.section!==section||r.root.id!==q.rootId||r.synthetic!==true)throw Error();setState({key,response:r})}).catch(e=>{if(ac.signal.aborted)return;if(e instanceof ApiError&&e.status===401){onLogout();return;}setState({key,error:e instanceof ApiError?e.message:'Unable to load workspace.'})});return()=>ac.abort()},[key,allowed,retry,token]);
+ useEffect(()=>{setState(null);if(!allowed||!q.periodId||!q.publicationVersion)return;const ac=new AbortController();workspaceRepository(token).section(context.id,section,query,ac.signal).then(r=>{if(ac.signal.aborted)return;if(r.section!==section||r.root.id!==q.rootId||r.synthetic!==true)throw Error();setState({key,response:r})}).catch(e=>{if(ac.signal.aborted)return;if(e instanceof ApiError&&e.status===401){onLogout();return;}setState({key,error:e instanceof ApiError?e.message:'Unable to load workspace.'})});return()=>ac.abort()},[key,allowed,retry,token]);
  const current=state?.key===key?state:null,r=current?.response;
  if(!allowed)return <div className="panel empty">This assignment has no access to this workspace.</div>;
  if(!q.periodId||!q.publicationVersion)return <div className="panel empty">Select a reporting period and publication.</div>;

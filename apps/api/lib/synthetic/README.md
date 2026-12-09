@@ -1,0 +1,2 @@
+# Synthetic database fixtures
+seed.cjs contains the disposable synthetic registry and authorization seed. The existing pnpm db:seed entry delegates here. Requires explicit disposable opt-in and non-production NODE_ENV. Integration tests also create local, scenario-specific inputs to exercise business rules; these are test-only, not application fallback data. Never seed an operational database.

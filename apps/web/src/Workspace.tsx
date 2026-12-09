@@ -1,7 +1,8 @@
 import {StrictMode,useEffect,useState,useRef} from 'react';
 import type {User} from 'oidc-client-ts';
 import {LayoutDashboard,MapPinned,Users,ContactRound,BookOpen,Building2,Monitor,ShieldCheck,ClipboardList,Database,ChevronRight,ArrowLeft,LogOut,Menu,X,RefreshCw,LockKeyhole,Globe2,MapPin,AlertCircle,SlidersHorizontal,FileChartColumn,PanelTop,School,CheckCircle2} from 'lucide-react';
-import {api,ApiError,params} from './api';
+import {ApiError} from './lib/api/http';
+import {workspaceRepository} from './lib/api/workspace';
 import type {Bootstrap,Context,Grant,Metric,Report,Area,Query,Stats,Domain} from './types';
 import {scopeLabels,domainLabels,grantKey,grantFor,initialGrant,metricChoices,firstMetric,drillAllowed,queryKey,visibleReport} from './scope.mjs';
 import {ScopeMap,colour} from './Map';
@@ -38,7 +39,7 @@ export function Workspace({user,data,context,onSwitch,onLogout,onRefresh}:{user:
  useEffect(()=>{
   setState(null);setError(null);if(!ready)return;
   const controller=new AbortController();
-  api<Report>(user.access_token,'/workspace/'+encodeURIComponent(context.id)+'/report?'+params(q),controller.signal).then(r=>{
+  workspaceRepository(user.access_token).report(context.id,q,controller.signal).then(r=>{
    if(controller.signal.aborted)return;
    if(r.root.id!==q.rootId||r.synthetic!==true)throw Error('Unexpected workspace response');
    setState({key,report:r});

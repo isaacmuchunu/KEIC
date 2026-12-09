@@ -3,7 +3,8 @@ import {createRoot} from 'react-dom/client';
 import type {User} from 'oidc-client-ts';
 import {LayoutDashboard,MapPinned,Users,ContactRound,BookOpen,Building2,Monitor,ShieldCheck,ClipboardList,Database,ChevronRight,ArrowLeft,LogOut,Menu,X,RefreshCw,LockKeyhole,Globe2,MapPin,AlertCircle,SlidersHorizontal,FileChartColumn,PanelTop,School,CheckCircle2} from 'lucide-react';
 import {initialise,signIn,signOut,configured,manager} from './auth';
-import {api,ApiError,params} from './api';
+import {ApiError} from './lib/api/http';
+import {workspaceRepository} from './lib/api/workspace';
 import type {Bootstrap,Context,Grant,Metric,Report,Area,Query,Stats,Domain} from './types';
 import {scopeLabels,domainLabels,grantKey,grantFor,initialGrant,metricChoices,firstMetric,drillAllowed,queryKey,visibleReport} from './scope.mjs';
 import {ScopeMap,colour} from './Map';
@@ -26,7 +27,7 @@ function App(){
  useEffect(()=>{if(init.current)return;init.current=true;initialise().then(setUser).catch(()=>setError('Sign-in could not be completed. Please try again.')).finally(()=>setInitialising(false));},[]);
  function logout(){setData(null);setContextId('');setUser(null);void signOut().catch(()=>setError('Local session ended; identity-provider sign-out could not be confirmed.'))}
  useEffect(()=>{if(!user)return;const handler=()=>logout();manager?.events.addAccessTokenExpired(handler);return()=>manager?.events.removeAccessTokenExpired(handler);},[user]);
- useEffect(()=>{setData(null);setContextId('');if(!user)return;const ac=new AbortController();api<Bootstrap>(user.access_token,'/workspace/contexts',ac.signal).then(d=>{if(ac.signal.aborted)return;if(d.synthetic!==true)throw Error();setData(d);if(d.contexts.length===1)setContextId(d.contexts[0].id)}).catch(e=>{if(ac.signal.aborted)return;if(expired(e)){logout();return}setError(e instanceof ApiError?e.message:'Could not load authorised workspaces.');});return()=>ac.abort();},[user,refresh]);
+ useEffect(()=>{setData(null);setContextId('');if(!user)return;const ac=new AbortController();workspaceRepository(user.access_token).contexts(ac.signal).then(d=>{if(ac.signal.aborted)return;if(d.synthetic!==true)throw Error();setData(d);if(d.contexts.length===1)setContextId(d.contexts[0].id)}).catch(e=>{if(ac.signal.aborted)return;if(expired(e)){logout();return}setError(e instanceof ApiError?e.message:'Could not load authorised workspaces.');});return()=>ac.abort();},[user,refresh]);
  if(initialising)return <div className="loading full">Loading KEIC…</div>;
  if(!user)return <Login message={error} onLogin={()=>void signIn().catch(()=>setError('Unable to reach the identity provider.'))}/>;
  if(!data)return <main className="choose"><Brand/><section className="panel">{error?<Empty title="Workspace unavailable" text={error}/>:<div className="loading">Loading authorised assignments…</div>}<button className="secondary" onClick={()=>{setError('');setRefresh(x=>x+1)}}>Retry</button><button className="secondary" onClick={logout}>Sign out</button></section></main>;

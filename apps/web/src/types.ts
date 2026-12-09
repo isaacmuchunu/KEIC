@@ -14,3 +14,11 @@ export interface GeographicReport{kind:'GEOGRAPHIC';root:Area;groupBy:Tier;total
 export interface SchoolReport{kind:'INSTITUTION';root:Area;total:Stats;synthetic:boolean}
 export type Report=GeographicReport|SchoolReport;
 export interface Query{rootId:string;periodId:string;publicationVersion:number;domain:Domain;purpose:string;metric:string;dimensions:string}
+
+export type SectionName='priority'|'interventions'|'freshness';
+export interface Priority{activeCount:number;overdueCount:number;truncated?:boolean;items:{id:string;institution:{name:string}|null;rule:string;severity:string;state:string;assigned:boolean;overdue:boolean;reviewDueAt:string|null}[]}
+export interface Counts{total:number;states:Record<string,number>;overdueTasks:number;acceptedCurrentOutcomes:number;estimatedApprovedCost:string}
+export interface Interventions{total:Counts;items:{id:string;name:string;statistics:Counts}[]}
+export interface Freshness{asOf:string;sources:{sourceCode:string;refreshHours:number|null;oldestObservedAt:string;latestObservedAt:string;reportingInstitutions:number;status:string;ageHours:number|null}[]}
+export type SectionResult=Priority|Interventions|Freshness;
+export type SectionResponse={section:SectionName;root:Area;result:SectionResult;synthetic:boolean};

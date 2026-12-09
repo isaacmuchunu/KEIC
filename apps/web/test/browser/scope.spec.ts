@@ -1,19 +1,12 @@
 import {test,expect,type Page} from '@playwright/test';
-const areas={kenya:{id:'kenya',code:'DEMO-KE',name:'Kenya',tier:'NATIONAL'},kiambu:{id:'kiambu',code:'DEMO-22',name:'Kiambu',tier:'COUNTY'},nairobi:{id:'nairobi',code:'DEMO-47',name:'Nairobi',tier:'COUNTY'},kikuyu:{id:'kikuyu',code:'DEMO-KIKUYU',name:'Kikuyu',tier:'SUBCOUNTY'},school:{id:'school',code:'DEMO-SCHOOL',name:'Demonstration school',tier:'INSTITUTION'}};
-const stat=(v:number)=>({value:String(v),unit:'learners',status:'AVAILABLE',reason:null,reportingInstitutions:1,expectedInstitutions:1,coveragePercent:'100',numerator:String(v),denominator:null,missingMeasureRows:0});
-const feature=(a:any,n:number)=>({type:'Feature',id:a.id,properties:{id:a.id,name:a.name,geometryStatus:'PROXY',proxy:true,value:'100',status:'AVAILABLE'},geometry:{type:'Polygon',coordinates:[[[36+n*.1,-.1],[36+n*.1+.08,-.1],[36+n*.1+.08,0],[36+n*.1,-.1]]]}});
-function report(root:string,v:number){
- const a=areas[root as keyof typeof areas],child=root==='kenya'?[areas.kiambu,areas.nairobi]:root==='kiambu'?[areas.kikuyu]:[areas.school];
- const groupBy=child[0].tier;const fs=child.filter(c=>c.tier!=='INSTITUTION').map(feature);
- return {kind:'GEOGRAPHIC',root:a,groupBy,total:stat(v),items:child.map(c=>({...c,statistics:stat(v),geometryStatus:c.tier==='INSTITUTION'?'NOT_APPLICABLE':'PROXY',proxy:true,drillable:c.tier!=='INSTITUTION'})),geometry:{type:'FeatureCollection',features:fs},rootGeometry:root==='kenya'?null:feature(a,0),geometryCoverage:{expected:fs.length,available:fs.length,missingOrInvalid:0},legend:{breaks:['100','200'],unit:'learners',missingCount:0,partialCount:0},unmappedInstitutionCount:0,disclaimer:'Test-only geometry',synthetic:true};
-}
+import {fixtureReport as report,fixtureAllowedRoots,fixtureValues,fixtureSection} from '../../src/lib/synthetic/workspace';
 async function mock(page:Page,role:string){
  const calls:string[]=[];
  await page.route('**/api/v1/workspace/**/report?*',async route=>{
   const url=new URL(route.request().url()),root=url.searchParams.get('rootId')!;calls.push(root);
-  const allowed=role==='national'?['kenya','kiambu','nairobi','kikuyu']:role==='county'||role==='tsc'?['kiambu','kikuyu']:['kikuyu'];
+  const allowed=fixtureAllowedRoots(role);
   if(!allowed.includes(root)){await route.fulfill({status:404,json:{}});return}
-  await route.fulfill({json:report(root,root==='kenya'?1000:root==='kiambu'?200:100)});
+  await route.fulfill({json:report(root,fixtureValues[root])});
  });
  return calls;
 }
