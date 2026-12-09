@@ -1,3 +1,4 @@
+import {ForecastWorkspace} from './features/forecast/ForecastWorkspace';
 import {ReportingWorkspace} from './features/reporting/ReportingWorkspace';
 import {QaWorkspace} from './features/qa/QaWorkspace';
 import {AdministrationView} from './features/administration/AdministrationView';
@@ -12,20 +13,20 @@ import {ResourceState} from './components/ResourceState';
 import {useScopedResource} from './hooks/useScopedResource';
 import {workspaceRepository} from './lib/api/workspace';
 import type {Context,Grant,Query,Priority,Interventions,Freshness,SectionName} from './types';
-export type Section=SectionName|'data'|'rules'|'inbox'|'administration'|'activity'|'qa'|'reports';
-export const sectionNames:Record<Section,string>={priority:'Early warnings',interventions:'Interventions',freshness:'Data freshness',data:'Data governance',rules:'Risk rules',inbox:'Notifications',administration:'Administration',activity:'My activity',qa:'Quality assurance',reports:'Reports'};
+export type Section=SectionName|'data'|'rules'|'inbox'|'administration'|'activity'|'qa'|'reports'|'forecast';
+export const sectionNames:Record<Section,string>={priority:'Early warnings',interventions:'Interventions',freshness:'Data freshness',data:'Data governance',rules:'Risk rules',inbox:'Notifications',administration:'Administration',activity:'My activity',qa:'Quality assurance',reports:'Reports',forecast:'Forecasting'};
 export function allowedSections(context:Context,grant:Grant|undefined){
  if(!grant)return [];
  const direct=context.root.tier==='INSTITUTION';
- return (['priority','interventions','freshness','data',...(direct?['rules','inbox']:[]),'administration','activity','reports',...(context.organisation==='DEMO-MOE'?['qa']:[])] as Section[]).filter(s=>s==='activity'||(s==='administration'?['registry:read','academic:read','source:read','admin:registry','admin:assign','admin:source'].some(p=>grant.permissions.includes(p)):grant.permissions.includes(
+ return (['priority','interventions','freshness','data',...(direct?['rules','inbox']:[]),'administration','activity','reports','forecast',...(context.organisation==='DEMO-MOE'?['qa']:[])] as Section[]).filter(s=>s==='activity'||(s==='administration'?['registry:read','academic:read','source:read','admin:registry','admin:assign','admin:source'].some(p=>grant.permissions.includes(p)):grant.permissions.includes(
   s==='priority'?(direct?'risk:case:read':'risk:case:geographic:read'):
-  s==='interventions'?(direct?'intervention:read':'intervention:geographic:read'):s==='reports'?'report:read':s==='qa'?'qa:read':s==='data'?'import:read':s==='rules'?'risk:rule:read':s==='inbox'?'risk:case:read':'source:read')));
+  s==='interventions'?(direct?'intervention:read':'intervention:geographic:read'):s==='forecast'?'forecast:read':s==='reports'?'report:read':s==='qa'?'qa:read':s==='data'?'import:read':s==='rules'?'risk:rule:read':s==='inbox'?'risk:case:read':'source:read')));
 }
 export function SectionView({section,context,grant,q,token,onLogout}:{section:Section;context:Context;grant:Grant;q:Query;token:string;onLogout:()=>void}){
  const query={rootId:q.rootId,periodId:q.periodId,publicationVersion:q.publicationVersion,domain:q.domain,purpose:q.purpose};
  const key=JSON.stringify([context.id,section,query,token]);
  const allowed=allowedSections(context,grant).includes(section);
- const ready=allowed&&!['data','rules','inbox','administration','activity','qa','reports'].includes(section)&&!!q.periodId&&!!q.publicationVersion;
+ const ready=allowed&&!['data','rules','inbox','administration','activity','qa','reports','forecast'].includes(section)&&!!q.periodId&&!!q.publicationVersion;
  const resource=useScopedResource(key,ready,async signal=>{
   const r=await workspaceRepository(token).section(context.id,section as SectionName,query,signal);
   if(r.section!==section||r.root.id!==q.rootId||r.synthetic!==true)throw Error('Unexpected workspace response');
@@ -34,6 +35,7 @@ export function SectionView({section,context,grant,q,token,onLogout}:{section:Se
  if(!allowed)return <div className="panel empty">This assignment has no access to this workspace.</div>;
  const scope={rootId:q.rootId,periodId:q.periodId,domain:q.domain,purpose:q.purpose};
  if(section==='administration'||section==='activity'){const Component=section==='administration'?AdministrationView:ActivityView;return <Component key={key} assignmentId={context.id} q={{...scope,rootId:context.root.id}} token={token} onLogout={onLogout}/>;}
+ if(section==='forecast')return <ForecastWorkspace key={JSON.stringify([context.id,scope,token])} assignmentId={context.id} q={q} token={token} onLogout={onLogout}/>;
  if(section==='reports')return <ReportingWorkspace key={JSON.stringify([context.id,scope,token])} assignmentId={context.id} q={q} token={token} onLogout={onLogout}/>;
  if(section==='qa')return <QaWorkspace key={JSON.stringify([context.id,scope,token])} assignmentId={context.id} q={scope} token={token} onLogout={onLogout}/>;
  if(section==='rules')return <RuleWorkspace key={key} assignmentId={context.id} q={scope} token={token} onLogout={onLogout}/>;
