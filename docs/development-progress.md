@@ -86,3 +86,5 @@ Added common latest-publication baseline, alternative constraints and determinis
 
 ## E13-E–H
 E13-D verified both pipelines at 4cab420; E13-E uniform-cost robust allocation and governed proposal save verified both pipelines f22b6ea. E13-F evaluation evidence review/suspension and E13-G scoped comparison visualisations committed. E13-H acceptance candidate adds cross-feature browser regressions and acceptance matrix. Initial model API had TS1005 audit syntax error corrected; check latest CI. See api/e13-acceptance.md. P0/P1 formal sign-off, calibrated forecasts, continuous model monitoring/runtime rollback and E14 production pilot remain open.
+
+E13-H automated verification: commit 53b0372 passed backend run 48261425717 (job 148156011163) and frontend run 48261425919 (job 148156012098). E13 functional increments are implemented to the documented synthetic scope; FR-023/032/035 retain validation and operational governance gaps. P1 formal acceptance and E14 are not signed off. Documentation-only checkpoint.

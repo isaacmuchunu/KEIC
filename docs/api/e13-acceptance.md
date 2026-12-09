@@ -1,5 +1,5 @@
 # E13-H — P1 integration and acceptance
-Status: implementation and automated acceptance candidate, not formal government acceptance. E13-D repaired integration both CI passed 4cab420; E13-E expanded integration both CI passed f22b6ea. E13-F/G implementation plus final regression require current CI verification. 
+Status: implementation and automated acceptance candidate, not formal government acceptance. E13-D repaired integration both CI passed 4cab420; E13-E expanded integration both CI passed f22b6ea. E13-F/G and H final combined automated regression passed at 53b0372 (backend 48261425717, frontend 48261425919). 
 | Increment | Implementation evidence | Remaining approval |
 |---|---|---|
 | A QA | scoped visit/CAP/verification, immutable history | official rubric, byte-verified artifact storage, additional revision workflows |
@@ -18,4 +18,4 @@ Status: implementation and automated acceptance candidate, not formal government
 4. Agree numerical SLOs, run representative concurrent workload, restricted-bandwidth tests, backup/restore and independent security/accessibility reviews. Current automated smoke tests are not these measurements.
 5. Resolve E12 formal P0 sign-off and E14 privacy, source agreements, least-privilege DB runtime, migration, production RLS, incident response and pilot go/no-go. Do not enable live data or grant operational authority by accepting this document.
  
-No claim of actual stakeholder approval, production readiness, WCAG conformance or independent design-skill audit. P2 deferred. All new synthetic fixtures remain under lib/synthetic. Review CI current head before recording automated acceptance.
+No claim of actual stakeholder approval, production readiness, WCAG conformance or independent design-skill audit. P2 deferred. All new synthetic fixtures remain under lib/synthetic. Automated verification recorded for 53b0372: backend job 148156011163 and frontend job 148156012098 both completed successfully. Earlier model audit-call compiler error TS1005 was corrected before this successful run. This records synthetic development evidence, not P1 formal acceptance.
