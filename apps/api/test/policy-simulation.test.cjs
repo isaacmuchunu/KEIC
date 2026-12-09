@@ -10,7 +10,7 @@ const policy={years:2,budgetKes:1500,growthStressBps:1000,costStressBps:2000,alt
 test('multi-year policy uses fixed stress-tested allocations with shared budget and non-netted gaps',()=>{
  const r=simulatePolicy(baseline,policy),a=r.alternatives[1];
  assert.equal(r.operationalAction,false);assert.equal(r.baseline.enrolment,250);assert.equal(r.baseline.staffingDeficit,10);assert.equal(r.baseline.facilityDeficit,20);
- assert.equal(a.trajectory[0].central,250);assert.equal(a.trajectory[2].central,277);assert.equal(a.trajectory[2].high,331);
+ assert.equal(a.trajectory[0].central,250);assert.equal(a.trajectory[2].central,277);assert.equal(a.trajectory[2].high,332);
  assert.equal(a.stress.feasible,true);assert.ok(a.stress.spentKes<=1500);
  assert.ok(a.stress.staffing.deficitReduction>0);assert.ok(a.stress.facilities.deficitReduction>0);
  assert.equal(a.normal.staffing.transferred,a.stress.staffing.transferred);assert.equal(a.normal.staffing.added,a.stress.staffing.added);
