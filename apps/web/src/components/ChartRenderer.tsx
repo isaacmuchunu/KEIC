@@ -1,9 +1,9 @@
 import {useEffect,useRef,useState} from 'react';
 import {init,use,type EChartsCoreOption,type EChartsType} from 'echarts/core';
-import {LineChart,ScatterChart,BarChart} from 'echarts/charts';
+import {LineChart,ScatterChart,BarChart,BoxplotChart} from 'echarts/charts';
 import {GridComponent,TooltipComponent,LegendComponent,AriaComponent} from 'echarts/components';
 import {CanvasRenderer} from 'echarts/renderers';
-use([LineChart,ScatterChart,BarChart,GridComponent,TooltipComponent,LegendComponent,AriaComponent,CanvasRenderer]);
+use([LineChart,ScatterChart,BarChart,BoxplotChart,GridComponent,TooltipComponent,LegendComponent,AriaComponent,CanvasRenderer]);
 export default function ChartRenderer({label,option,height}:{label:string;option:EChartsCoreOption;height:number}){
  const node=useRef<HTMLDivElement>(null),chart=useRef<EChartsType|null>(null),[failed,F]=useState(false);
  useEffect(()=>{if(!node.current)return;let observer:ResizeObserver|undefined;
