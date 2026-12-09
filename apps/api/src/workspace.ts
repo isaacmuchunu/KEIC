@@ -17,6 +17,7 @@ import {topology} from './domain/geographic';
 import {riskNext,type RiskAction} from './domain/workflow';
 import {RiskService,Draft,Revision,Decision} from './risk';
 import {QaCreate,QaMutation,qaList,qaDetail,qaCreate,qaMutate,type QaScope} from './workspace-qa';
+import {OptimisationInput,OptimisationSave,evaluateAllocation} from './workspace-optimisation';
 import {ScenarioMode,ScenarioCreate,ScenarioDecision,scenarioList,scenarioDetail,scenarioCreate,scenarioDecide,type ScenarioScope} from './workspace-scenarios';
 import {loadScenarioBaseline,digest,type BaselineQuery} from './workspace-scenario-baseline';
 import {ForecastOptions,forecastRead} from './workspace-forecast';
@@ -76,6 +77,8 @@ class ReportQuery extends SectionQuery{
  @IsString() @Length(1,80) metric:string;
  @IsOptional() @IsString() @Length(2,2000) dimensions?:string;
 }
+class OptimisationRequest extends IntersectionType(ReportQuery,OptimisationInput){}
+class OptimisationSaveRequest extends IntersectionType(ReportQuery,OptimisationSave){}
 class ScenarioBaselineRequest extends IntersectionType(ReportQuery,ScenarioMode){}
 class ScenarioCreateRequest extends IntersectionType(ReportQuery,ScenarioCreate){}
 class ScenarioDecisionRequest extends IntersectionType(DataQuery,ScenarioDecision){}
@@ -392,6 +395,22 @@ export class WorkspaceService{
   const load=(v:BaselineQuery)=>{if(v.rootId!==s.rootId||v.periodId!==s.periodId||v.domain!==s.domain||v.purpose!==s.purpose)throw new NotFoundException();return loadScenarioBaseline(tx,v,schools);};
   return {s,load};
  }
+ async optimise(actor:string,assignmentId:string,q:OptimisationRequest){return this.run(actor,async tx=>{
+  const {s,load}=await this.scenarioScope(tx,actor,assignmentId,q);
+  if(!s.can('scenario:optimise'))throw new NotFoundException();
+  const result=evaluateAllocation(await load(q),q);
+  await tx.auditEvent.create({data:{actor,action:'workspace.optimisation.evaluate',target:q.rootId,detail:{assignmentId,domain:q.domain,purpose:q.purpose,baselineDigest:q.baselineDigest,proposalDigest:result.proposalDigest,policyVersion:result.policyVersion,status:result.status}}});
+  return result;
+ });}
+ async saveOptimisation(actor:string,assignmentId:string,q:OptimisationSaveRequest){return this.dataWrite(actor,async tx=>{
+  const {s,load}=await this.scenarioScope(tx,actor,assignmentId,q);
+  if(!s.can('scenario:optimise')||!s.can('scenario:draft'))throw new NotFoundException();
+  const result=evaluateAllocation(await load(q),q);
+  if(!result.assumptions||result.proposalDigest!==q.proposalDigest)throw new ConflictException('Proposal changed or no improvement');
+  const saved=await scenarioCreate(tx,s,{...q,assumptions:result.assumptions},load);
+  await tx.auditEvent.create({data:{actor,action:'workspace.optimisation.save',target:saved.id,detail:{assignmentId,domain:q.domain,purpose:q.purpose,policyVersion:result.policyVersion,proposalDigest:result.proposalDigest,maxTransferredUnits:q.maxTransferredUnits}}});
+  return saved;
+ });}
  async scenarioBaseline(actor:string,assignmentId:string,q:ScenarioBaselineRequest){return this.run(actor,async tx=>{
   const {load}=await this.scenarioScope(tx,actor,assignmentId,q),baseline=await load(q);
   await tx.auditEvent.create({data:{actor,action:'workspace.scenario.baseline',target:q.rootId,detail:{assignmentId,domain:q.domain,purpose:q.purpose,publicationVersion:q.publicationVersion,baselineDigest:digest(baseline)}}});
@@ -526,6 +545,8 @@ export class WorkspaceController{
  @Get(':assignmentId/qa/:visitId') @Header('Cache-Control','no-store') qaDetail(@Req() r:ActorRequest,@Param('assignmentId',ParseUUIDPipe) id:string,@Param('visitId',ParseUUIDPipe) vid:string,@Query() q:DataQuery){return this.service.qaDetail(r.actor,id,vid,q);}
  @Post(':assignmentId/qa') @Header('Cache-Control','no-store') qaCreate(@Req() r:ActorRequest,@Param('assignmentId',ParseUUIDPipe) id:string,@Body() q:QaCreateQuery){return this.service.qaCreate(r.actor,id,q);}
  @Post(':assignmentId/qa/:visitId/actions') @Header('Cache-Control','no-store') qaMutate(@Req() r:ActorRequest,@Param('assignmentId',ParseUUIDPipe) id:string,@Param('visitId',ParseUUIDPipe) vid:string,@Body() q:QaMutationQuery){return this.service.qaMutate(r.actor,id,vid,q);}
+ @Post(':assignmentId/scenarios/optimise') @Header('Cache-Control','no-store') optimise(@Req() r:ActorRequest,@Param('assignmentId',ParseUUIDPipe) id:string,@Body() q:OptimisationRequest){return this.service.optimise(r.actor,id,q);}
+ @Post(':assignmentId/scenarios/optimise/save') @Header('Cache-Control','no-store') saveOptimisation(@Req() r:ActorRequest,@Param('assignmentId',ParseUUIDPipe) id:string,@Body() q:OptimisationSaveRequest){return this.service.saveOptimisation(r.actor,id,q);}
  @Get(':assignmentId/scenarios/baseline') @Header('Cache-Control','no-store') scenarioBaseline(@Req() r:ActorRequest,@Param('assignmentId',ParseUUIDPipe) id:string,@Query() q:ScenarioBaselineRequest){return this.service.scenarioBaseline(r.actor,id,q);}
  @Get(':assignmentId/scenarios') @Header('Cache-Control','no-store') scenarioList(@Req() r:ActorRequest,@Param('assignmentId',ParseUUIDPipe) id:string,@Query() q:DataQuery){return this.service.scenarioList(r.actor,id,q);}
  @Post(':assignmentId/scenarios') @Header('Cache-Control','no-store') scenarioCreate(@Req() r:ActorRequest,@Param('assignmentId',ParseUUIDPipe) id:string,@Body() q:ScenarioCreateRequest){return this.service.scenarioCreate(r.actor,id,q);}
