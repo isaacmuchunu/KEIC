@@ -41,6 +41,16 @@ test('workspace context isolates national, county, subcounty and institution ass
  await assert.rejects(()=>service.report(tsc.id,ta.id,{...q,rootId:kiambu.id}),e=>e.getStatus()===404);
  await assert.rejects(()=>service.report(tsc.id,ta.id,{...q,rootId:root.id,domain:'WORKFORCE',metric:'teacher_coverage',dimensions:'{"staffCategory":"ALL","measureUnit":"HEADCOUNT"}'}),e=>e.getStatus()===404);
  const tr=await service.report(tsc.id,ta.id,{...q,rootId:kiambu.id,domain:'WORKFORCE',metric:'teacher_coverage',dimensions:'{"staffCategory":"ALL","measureUnit":"HEADCOUNT"}'});assert.equal(tr.root.id,kiambu.id);
+ const school=await db.institution.findUniqueOrThrow({where:{code:'DEMO-SCHOOL-001'}});
+ const schoolQuery={...q,rootId:school.id};
+ for(const [actor,assignment] of [[national,n],[county,c],[scde,a]]){
+  const profile=await service.report(actor.id,assignment.id,schoolQuery);
+  assert.equal(profile.kind,'INSTITUTION');assert.equal(profile.root.id,school.id);assert.equal(profile.root.tier,'INSTITUTION');assert.ok(!('geometry' in profile));assert.ok(!('items' in profile));
+ }
+ const outside=await db.roleAssignment.create({data:{principalId:county.id,roleId:n.roleId,organisationId:n.organisationId,jurisdictionId:other.id,authorityScheme:'DEMO',validFrom:new Date('2026-01-01'),grantedBy:'fixture',entitlements:{create:{domain:'LEARNERS',purpose:'DEMO',sensitivity:'INTERNAL'}}}});
+ await assert.rejects(()=>service.report(county.id,outside.id,schoolQuery),e=>e.getStatus()===404);
+ await db.roleAssignment.update({where:{id:outside.id},data:{revokedAt:new Date()}});
+ await assert.rejects(()=>service.report(scde.id,a.id,{...schoolQuery,domain:'WORKFORCE',metric:'teacher_coverage',dimensions:'{"staffCategory":"ALL","measureUnit":"HEADCOUNT"}'}),e=>e.getStatus()===404);
  const hc=(await service.bootstrap(hoi.id)).contexts.find(x=>x.root.tier==='INSTITUTION');assert.ok(hc);
  assert.equal((await service.report(hoi.id,hc.id,{...q,rootId:hc.root.id})).kind,'INSTITUTION');
 }finally{await db.$disconnect()}});

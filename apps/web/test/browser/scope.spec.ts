@@ -27,6 +27,7 @@ test('county starts at county and never requests national or another county',asy
 test('subcounty starts at assigned subcounty, no parent breadcrumb or sibling data',async({page})=>{
  const calls=await mock(page,'subcounty');await page.goto('/test/browser/fixture.html?role=subcounty');
  await expect(page.getByRole('heading',{name:'Sub-county intelligence overview'})).toBeVisible();await expect(page.getByTestId('scope-map')).toHaveAttribute('data-root-id','kikuyu');await expect(page.getByText('Kiambu',{exact:true})).toHaveCount(0);await expect(page.getByRole('button',{name:'Explore Kiambu',exact:true})).toHaveCount(0);expect(calls.every(c=>c==='kikuyu')).toBeTruthy();
+ await page.getByRole('button',{name:'Explore Demonstration school',exact:true}).click();await expect(page.getByRole('heading',{name:'Institution profile',exact:true})).toBeVisible();await expect(page.getByTestId('scope-map')).toHaveCount(0);await expect(page.getByText('Kiambu',{exact:true})).toHaveCount(0);expect(calls.every(c=>['kikuyu','school'].includes(c))).toBeTruthy();
 });
 test('TSC receives only workforce navigation and required staffing dimensions',async({page})=>{
  const calls=await mock(page,'tsc');await page.goto('/test/browser/fixture.html?role=tsc');

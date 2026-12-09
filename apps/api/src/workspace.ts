@@ -118,6 +118,21 @@ export class WorkspaceService{
    const result=await this.intelligence.evaluate(actor,{institutionId:q.rootId,domain:q.domain,purpose:q.purpose,metric:q.metric,periodId:q.periodId,publicationVersion:q.publicationVersion,dimensions:q.dimensions},tx);
    return {kind:'INSTITUTION' as const,root:rootOf(a),total:result,synthetic:true};
   }
+  // Geographic drill-through uses the exact authorised school row, not a direct HOI grant.
+  const school=await tx.institution.findUnique({where:{id:q.rootId},select:{id:true,code:true,name:true}});
+  if(school){
+   if(!school.code.startsWith('DEMO-'))throw new NotFoundException();
+   const {schools}=await this.sectionScope(tx,a,{...q,rootId:a.jurisdictionId!});
+   if(!schools.includes(school.id))throw new NotFoundException();
+   const now=new Date();
+   const membership=await tx.institutionJurisdictionMembership.findFirst({where:{institutionId:school.id,authorityScheme:a.authorityScheme,validFrom:{lte:now},OR:[{validUntil:null},{validUntil:{gt:now}}]}});
+   if(!membership)throw new NotFoundException();
+   const report=await this.geo.evaluate(actor,{...q,rootId:membership.jurisdictionId,groupBy:'INSTITUTION'},tx);
+   const item=report.items.find(i=>i.id===school.id);
+   if(!item)throw new NotFoundException();
+   await tx.auditEvent.create({data:{actor,action:'workspace.institution.read',target:school.id,detail:{assignmentId,domain:q.domain,purpose:q.purpose}}});
+   return {kind:'INSTITUTION' as const,root:{...school,tier:'INSTITUTION' as const},total:item.statistics,synthetic:true};
+  }
   const now=new Date(),period=await tx.academicPeriod.findUnique({where:{id:q.periodId}});
   if(!period?.code.startsWith('DEMO-'))throw new NotFoundException();
   const links=await tx.jurisdictionRelationship.findMany({where:{authorityScheme:a.authorityScheme,OR:[{validFrom:{lte:now},OR:[{validUntil:null},{validUntil:{gt:now}}]},{validFrom:{lt:period.endsAt},OR:[{validUntil:null},{validUntil:{gt:period.startsAt}}]}]},take:20001});
