@@ -1,3 +1,4 @@
+import {RegistryCreate,RegistryDecision,registryList,registryCreate,registryDetail,registryDecide,registryMonitor} from './workspace-model-registry';
 import {PolicyInput,evaluatePolicy} from './workspace-policy';
 import {readSeismograph} from './workspace-seismograph';
 import {researchIntent,researchBrief,seismographBrief} from './domain/research-assistant';
@@ -133,6 +134,8 @@ class OptimisationSaveRequest extends IntersectionType(ReportQuery,OptimisationS
 class ScenarioBaselineRequest extends IntersectionType(ReportQuery,ScenarioMode){}
 class ScenarioCreateRequest extends IntersectionType(ReportQuery,ScenarioCreate){}
 class ScenarioDecisionRequest extends IntersectionType(DataQuery,ScenarioDecision){}
+class RegistryCreateRequest extends IntersectionType(DataQuery,RegistryCreate){}
+class RegistryDecisionRequest extends IntersectionType(DataQuery,RegistryDecision){}
 class ModelCreateRequest extends IntersectionType(ReportQuery,ModelCreate){}
 class ModelDecisionRequest extends IntersectionType(DataQuery,ModelDecision){}
 class ModelMonitorQuery extends IntersectionType(DataQuery,ModelMonitorRequest){}
@@ -604,6 +607,11 @@ export class WorkspaceService{
   const evaluate=(v:ForecastQuery)=>{if(v.rootId!==s.rootId||v.periodId!==s.periodId||v.domain!==s.domain||v.purpose!==s.purpose)throw new NotFoundException();return forecastRead(tx,actor,assignmentId,v,periodId=>this.sectionScope(tx,a,{...v,periodId}));};
   return {s,evaluate};
  }
+ async registryList(actor:string,assignmentId:string,q:DataQuery){return this.run(actor,async tx=>{const {s}=await this.modelScope(tx,actor,assignmentId,q);return registryList(tx,s);});}
+ async registryCreate(actor:string,assignmentId:string,q:RegistryCreateRequest){return this.dataWrite(actor,async tx=>{const {s,evaluate}=await this.modelScope(tx,actor,assignmentId,q);return registryCreate(tx,s,q,evaluate);});}
+ async registryDetail(actor:string,assignmentId:string,id:string,q:DataQuery){return this.run(actor,async tx=>{const {s,evaluate}=await this.modelScope(tx,actor,assignmentId,q);return registryDetail(tx,s,id,evaluate);});}
+ async registryDecide(actor:string,assignmentId:string,id:string,q:RegistryDecisionRequest){return this.dataWrite(actor,async tx=>{const {s,evaluate}=await this.modelScope(tx,actor,assignmentId,q);return registryDecide(tx,s,id,q,evaluate);});}
+ async registryMonitor(actor:string,assignmentId:string,id:string,q:DataQuery){return this.dataWrite(actor,async tx=>{const {s,evaluate}=await this.modelScope(tx,actor,assignmentId,q);return registryMonitor(tx,s,id,evaluate);});}
  async modelMonitor(actor:string,assignmentId:string,q:ModelMonitorQuery){return this.dataWrite(actor,async tx=>{const {s,evaluate}=await this.modelScope(tx,actor,assignmentId,q);return modelMonitor(tx,s,q,evaluate);});}
  async modelList(actor:string,assignmentId:string,q:DataQuery){return this.run(actor,async tx=>{const {s}=await this.modelScope(tx,actor,assignmentId,q);return modelList(tx,s);});}
  async modelCreate(actor:string,assignmentId:string,q:ModelCreateRequest){return this.dataWrite(actor,async tx=>{const {s,evaluate}=await this.modelScope(tx,actor,assignmentId,q);return modelCreate(tx,s,q,evaluate);});}
@@ -752,6 +760,11 @@ export class WorkspaceController{
  @Post(':assignmentId/scenarios') @Header('Cache-Control','no-store') scenarioCreate(@Req() r:ActorRequest,@Param('assignmentId',ParseUUIDPipe) id:string,@Body() q:ScenarioCreateRequest){return this.service.scenarioCreate(r.actor,id,q);}
  @Get(':assignmentId/scenarios/:runId') @Header('Cache-Control','no-store') scenarioDetail(@Req() r:ActorRequest,@Param('assignmentId',ParseUUIDPipe) id:string,@Param('runId',ParseUUIDPipe) rid:string,@Query() q:DataQuery){return this.service.scenarioDetail(r.actor,id,rid,q);}
  @Post(':assignmentId/scenarios/:runId/actions') @Header('Cache-Control','no-store') scenarioDecide(@Req() r:ActorRequest,@Param('assignmentId',ParseUUIDPipe) id:string,@Param('runId',ParseUUIDPipe) rid:string,@Body() q:ScenarioDecisionRequest){return this.service.scenarioDecide(r.actor,id,rid,q);}
+ @Get(':assignmentId/model-registry') @Header('Cache-Control','no-store') registryList(@Req() r:ActorRequest,@Param('assignmentId',ParseUUIDPipe) id:string,@Query() q:DataQuery){return this.service.registryList(r.actor,id,q);}
+ @Post(':assignmentId/model-registry') @Header('Cache-Control','no-store') registryCreate(@Req() r:ActorRequest,@Param('assignmentId',ParseUUIDPipe) id:string,@Body() q:RegistryCreateRequest){return this.service.registryCreate(r.actor,id,q);}
+ @Get(':assignmentId/model-registry/:modelId') @Header('Cache-Control','no-store') registryDetail(@Req() r:ActorRequest,@Param('assignmentId',ParseUUIDPipe) id:string,@Param('modelId',ParseUUIDPipe) mid:string,@Query() q:DataQuery){return this.service.registryDetail(r.actor,id,mid,q);}
+ @Post(':assignmentId/model-registry/:modelId/actions') @Header('Cache-Control','no-store') registryDecide(@Req() r:ActorRequest,@Param('assignmentId',ParseUUIDPipe) id:string,@Param('modelId',ParseUUIDPipe) mid:string,@Body() q:RegistryDecisionRequest){return this.service.registryDecide(r.actor,id,mid,q);}
+ @Post(':assignmentId/model-registry/:modelId/monitor') @Header('Cache-Control','no-store') registryMonitor(@Req() r:ActorRequest,@Param('assignmentId',ParseUUIDPipe) id:string,@Param('modelId',ParseUUIDPipe) mid:string,@Body() q:DataQuery){return this.service.registryMonitor(r.actor,id,mid,q);}
  @Post(':assignmentId/models/monitor') @Header('Cache-Control','no-store') modelMonitor(@Req() r:ActorRequest,@Param('assignmentId',ParseUUIDPipe) id:string,@Body() q:ModelMonitorQuery){return this.service.modelMonitor(r.actor,id,q);}
  @Get(':assignmentId/models') @Header('Cache-Control','no-store') modelList(@Req() r:ActorRequest,@Param('assignmentId',ParseUUIDPipe) id:string,@Query() q:DataQuery){return this.service.modelList(r.actor,id,q);}
  @Post(':assignmentId/models') @Header('Cache-Control','no-store') modelCreate(@Req() r:ActorRequest,@Param('assignmentId',ParseUUIDPipe) id:string,@Body() q:ModelCreateRequest){return this.service.modelCreate(r.actor,id,q);}

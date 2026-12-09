@@ -1,0 +1,19 @@
+# E23 — Advanced model governance
+Verified E22 baseline 4455f3c. Extends the existing E13 forecast evaluation workflow rather than introducing executable model uploads. No production activation.
+
+| Increment | Implementation |
+|---|---|
+| A | Immutable version registry, family identity derived from organisation, root, period, domain, purpose, exact target and dimensions |
+| B | Model cards derived from independently approved, reproducible forecast evidence, intended and prohibited uses, limitations, explicit assurance thresholds |
+| C | Fixed-method rolling retrospective holdout evaluation, MAE, WAPE and signed bias, zero denominator abstention |
+| D | Method explanation and original evaluation, publication, lineage and measurement-support digests |
+| E | Aggregate sex-cell error disparity for exact-grade enrolment forecasts; matched years, minimum 20 reported learners in each annual group, no individual data; missing groups block approval |
+| F | Latest-publication revision monitoring on the original method, support-change rejection, fixed-method error and disparity diagnostics |
+| G | Independent version approval/rejection, suspension, terminal retirement, sequential successor versions and append-only event/check records |
+| H | Scoped model registry workspace, assurance limits, audit history, regression tests and additive database migration |
+
+The existing model:read, forecast:read and indicator permission scope applies. Registration requires model:draft, approval/rejection model:review and independence from the registry author and evaluation author; suspension/retirement model:suspend; monitoring model:monitor. Version approval requires approved original evaluation, exact reconstruction of card digest and passing WAPE/group disparity limits. No model artefact execution or model promotion. Source authorisation and latest publication are checked again; stale model card evidence is withheld. Versions are unique per evaluation and per exact period-bound target family; successor requires a terminal prior version. Registration request identity is idempotent; optimistic revisions and database uniqueness guard concurrent writes. Model cards are immutable except lifecycle state/revision, events and monitoring records append-only. Original E13 constraints remain unchanged.
+
+WAPE = sum absolute holdout errors / sum actual values, expressed in basis points; signed bias uses signed errors. Same registered method is used for both group diagnostics; this does not establish individual fairness, causal bias, disability equity or absence of discrimination. Non-enrolment group fairness is marked NOT_APPLICABLE to this specific sex-cell diagnostic, not certified fair. Limits are explicit synthetic governance inputs; UI defaults are illustrative. Retrospective revision audit compares matched years and measurement support digest, normalises absolute historical revisions by original total, and checks fixed-method errors; a superseded publication always requires review, even within limits. This is not live feature, label or concept drift, prospective validation, calibrated uncertainty or operational monitoring. No automatic suspension or retirement; authorised human decisions only. Monitoring evidence is stored immutably, current response shows diagnostics and history exposes status/digest metadata.
+
+GET/POST /api/v1/workspace/:assignmentId/model-registry and GET /:modelId, POST /:modelId/actions, POST /:modelId/monitor. All scope fields same as E13 model evaluation. Model artifacts are existing deterministic NAIVE/DRIFT methods, not arbitrary uploaded binaries. E23 migration 20261209030000_model_registry appends to prior SQL; CI exercises original baseline and new checks. Production needs approved thresholds, broader fairness and point-in-time validation, live monitoring, deployment infrastructure and E14 release authorization.
