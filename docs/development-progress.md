@@ -91,3 +91,7 @@ E13-H automated verification: commit 53b0372 passed backend run 48261425717 (job
 
 ## E14 initial government integration and deployment
 E13 final 143ff1f passed backend/frontend CI (48263004102/48263003942). E14 classification 001afa7 passed both, Python parser d2ff358 and API integration b99b0ed passed all three CI. Stakeholder catalogue, Excel/CSV upload UI, ECharts, cross-service SNE publication/profile report and disposable Compose stack added. Verify current head before stating final combined CI acceptance. No live government connections, approved master-school mapping, production deployment or formal sign-off. See architecture/e14-pilot.md, api/e14-intake.md, api/e14-enrolment-report.md and design/visualisation-standard.md.
+
+
+## E24 — consolidated synthetic release candidate
+Main a62d108 is a descendant of E23 9b2c635 with identical source-tree contents. E23 passed all four CI workflows. E24 adds explicit synthetic runtime startup boundaries, database identity checks, worker heartbeat, bounded local smoke, read-only diagnostics, offline Ed25519 gate evidence checks and source manifest. See architecture/e24-national-operationalization.md and operations/e24-runbook.md. Earlier phase notes are historical, not current acceptance. Formal production acceptance remains blocked by the external gate evidence identified in the E24 matrix. E24 exact commit CI must be independently checked.

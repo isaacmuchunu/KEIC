@@ -26,7 +26,7 @@ Geographic hierarchy: national → region → county → educational sub-county 
 
 ## Local synthetic development
 
-Node.js 22+ and pnpm 9. Use a **fresh disposable PostgreSQL database**, not a hosted or existing operational database. The synthetic APIs are deliberately disabled in production.
+Node.js 22+ and pnpm 9. Use a **fresh disposable PostgreSQL database**, not a hosted or existing operational database. E24 rejects production mode and non-local or mismatched database configuration at startup.
 
 From apps/api, configure .env with a local disposable database named keic_local (or another explicit keic_* name), matching KEIC_DISPOSABLE_DB_NAME, disposable synthetic flags, approved HTTPS OIDC issuer, audience and JWKS URL (see .env.example and docs/api/e12-frontend.md).
 
@@ -64,9 +64,9 @@ See docs/api/e12-workspace.md and docs/api/e12-frontend.md.
 
 Default-deny geographic and domain access; verified identity; explicit effective-dated grants; source provenance; validated aggregate data; human approval; audit events. No real learner records or live source credentials belong in this public repository. Production release requires DPIA, authorised data sharing, MFA, penetration testing, disclosure controls and UAT.
 
-## Status
+## Status — E24 release candidate
 
-E13 A–H implemented in synthetic development; E14 begins with education classification, stakeholder file intake, reporting profiles and isolated local deployment. Actual IdP provisioning, approved agency contracts and boundaries, production tenant isolation, permanent migrations and formal P0/P1 acceptance remain outstanding. See docs/architecture/e14-pilot.md and docs/development-progress.md.
+The E01–E23 synthetic development history has been consolidated on main. E24 adds local startup enforcement, operational diagnostics, worker health, bounded smoke and offline signed release evidence verification. See [E24 release gates](docs/architecture/e24-national-operationalization.md), [operator runbook](docs/operations/e24-runbook.md) and [development record](docs/development-progress.md). No production activation, formal government acceptance or national-size performance claim. The E24 branch requires exact-commit CI and independent review before merge.
 
 ## E14 local integration stack
 See [controlled pilot architecture](docs/architecture/e14-pilot.md) and [stakeholder intake](docs/api/e14-intake.md). Local synthetic Compose only; no live data, operational database or external deployment. For standalone file intake configure the private FastAPI service as described in apps/analytics/README.md.

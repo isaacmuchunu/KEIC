@@ -13,7 +13,9 @@ export class AuthGuard implements CanActivate {
   if(typeof h!=='string'||!h.startsWith('Bearer ')||!issuer||!audience||!jwks)throw new UnauthorizedException();
   let subject:string;
   try{
-   this.keys??=createRemoteJWKSet(new URL(jwks));
+   const issuerUrl=new URL(issuer),jwksUrl=new URL(jwks);
+   if([issuerUrl,jwksUrl].some(u=>u.protocol!=='https:'||u.username||u.password||u.hash||u.search))throw Error();
+   this.keys??=createRemoteJWKSet(jwksUrl,{timeoutDuration:5000});
    const {payload}=await jwtVerify(h.slice(7),this.keys,{issuer,audience,algorithms:['RS256','ES256'],requiredClaims:['sub','exp']});
    if(!payload.sub)throw Error();
    if(!issuer.startsWith('https://')||!jwks.startsWith('https://'))throw Error();

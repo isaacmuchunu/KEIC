@@ -18,7 +18,8 @@
     "geo:import": "node scripts/import-boundaries.cjs",
     "worker:risk": "node dist/worker/main.js --risk",
     "worker:risk:once": "node dist/worker/main.js --risk --once",
-    "db:baseline": "node scripts/migration-candidate.cjs"
+    "db:baseline": "node scripts/migration-candidate.cjs",
+    "ops:check": "node scripts/operational-check.cjs"
   },
   "dependencies": {
     "@nestjs/common": "^10.4.0",
