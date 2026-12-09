@@ -7,7 +7,6 @@ import {ApiError} from './lib/api/http';
 import {workspaceRepository} from './lib/api/workspace';
 import type {Bootstrap,Context,Grant,Metric,Report,Area,Query,Stats,Domain} from './types';
 import {scopeLabels,domainLabels,grantKey,grantFor,initialGrant,metricChoices,firstMetric,drillAllowed,queryKey,visibleReport} from './scope.mjs';
-import {ScopeMap,colour} from './Map';
 import {SectionView,allowedSections,sectionNames,type Section} from './Sections';
 import './style.css';
 import {Workspace} from './Workspace';

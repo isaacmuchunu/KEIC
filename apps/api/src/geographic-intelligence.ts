@@ -16,6 +16,7 @@ export class GeographicQuery{
  @IsString() @Length(1,80) metric:string;
  @Type(()=>Number) @IsInt() @Min(1) @Max(2147483647) publicationVersion:number;
  @IsOptional() @IsString() @Length(2,2000) dimensions?:string;
+ @IsOptional() @IsIn(['FULL','NONE']) geometryMode?:'FULL'|'NONE';
  @IsIn(['REGION','COUNTY','SUBCOUNTY','INSTITUTION']) groupBy:Tier;
 }
 const tierOrder:Record<Tier,number>={NATIONAL:0,REGION:1,COUNTY:2,SUBCOUNTY:3,INSTITUTION:4};
@@ -86,7 +87,7 @@ export class GeographicIntelligenceService{
    for(const f of facts){const list=bySchool.get(f.institutionId)??[];list.push(f);bySchool.set(f.institutionId,list);}
    const groups=q.groupBy==='INSTITUTION'?schools:registry.filter(j=>j.tier===q.groupBy);
    const partitions=q.groupBy==='INSTITUTION'?null:partition(root.id,groups.map(g=>g.id),stable,cm);
-   const geometries=q.groupBy==='INSTITUTION'?[]:await tx.jurisdictionGeometryVersion.findMany({where:{jurisdictionId:{in:groups.map(g=>g.id)},validFrom:{lte:period.startsAt},OR:[{validUntil:null},{validUntil:{gte:period.endsAt}}],status:{not:'REJECTED'}},orderBy:{version:'desc'},take:5001});
+   const geometries=q.groupBy==='INSTITUTION'||q.geometryMode==='NONE'?[]:await tx.jurisdictionGeometryVersion.findMany({where:{jurisdictionId:{in:groups.map(g=>g.id)},validFrom:{lte:period.startsAt},OR:[{validUntil:null},{validUntil:{gte:period.endsAt}}],status:{not:'REJECTED'}},orderBy:{version:'desc'},take:5001});
    if(geometries.length>5000)throw new ServiceUnavailableException('Geometry limit');
    const features:unknown[]=[],items=[];
    for(const g of groups){
@@ -95,19 +96,19 @@ export class GeographicIntelligenceService{
     const candidates=geometries.filter(x=>x.jurisdictionId===g.id);
     const boundary=candidates.length===1?candidates[0]:null;
     const geom=boundary?polygonGeometry(boundary.geojson):null;
-    const geometryStatus=q.groupBy==='INSTITUTION'?'NOT_APPLICABLE':candidates.length>1?'AMBIGUOUS':!boundary?'MISSING':!geom?'INVALID':boundary.proxy?'PROXY':boundary.status==='VERIFIED'?'VERIFIED':'PROVISIONAL';
+    const geometryStatus=q.groupBy==='INSTITUTION'?'NOT_APPLICABLE':q.geometryMode==='NONE'?'NOT_REQUESTED':candidates.length>1?'AMBIGUOUS':!boundary?'MISSING':!geom?'INVALID':boundary.proxy?'PROXY':boundary.status==='VERIFIED'?'VERIFIED':'PROVISIONAL';
     const item={id:g.id,code:g.code,name:g.name,tier:q.groupBy,statistics:stats,geometryStatus,geometryVersion:boundary?.version??null,sourceRef:boundary?.sourceRef??null,proxy:boundary?.proxy??null,drillable:q.groupBy!=='INSTITUTION'};
     items.push(item);
     if(geom)features.push({type:'Feature',id:g.id,geometry:geom,properties:{id:g.id,code:g.code,name:g.name,geometryStatus,geometryVersion:boundary!.version,proxy:boundary!.proxy,value:stats.value,status:stats.status,coveragePercent:stats.coveragePercent}});
    }
    // Root outline only for the already-authorised root; never include parent or sibling polygons.
-   const rootCandidates=await tx.jurisdictionGeometryVersion.findMany({where:{jurisdictionId:root.id,validFrom:{lte:period.startsAt},OR:[{validUntil:null},{validUntil:{gte:period.endsAt}}],status:{not:'REJECTED'}},take:2});
+   const rootCandidates=q.geometryMode==='NONE'?[]:await tx.jurisdictionGeometryVersion.findMany({where:{jurisdictionId:root.id,validFrom:{lte:period.startsAt},OR:[{validUntil:null},{validUntil:{gte:period.endsAt}}],status:{not:'REJECTED'}},take:2});
    const rb=rootCandidates.length===1?rootCandidates[0]:null;
    const rg=rb?polygonGeometry(rb.geojson):null;
    const rootGeometry=rg&&rb?{type:'Feature' as const,id:root.id,geometry:rg,properties:{id:root.id,code:root.code,name:root.name,geometryStatus:rb.proxy?'PROXY':rb.status==='VERIFIED'?'VERIFIED':'PROVISIONAL',proxy:rb.proxy,geometryVersion:rb.version}}:null;
    const total=summarize(m,facts,eligibleIds,filters,basis);
    await tx.auditEvent.create({data:{actor,action:'indicator.geographic.read',target:root.id,detail:{metric:m.code,domain:q.domain,purpose:q.purpose,publicationVersion:q.publicationVersion,groupBy:q.groupBy}}});
-   return {root,rootGeometry,groupBy:q.groupBy,periodId:period.id,publicationVersion:publication.version,metric:m.code,metricVersion:m.version,dimensions:filters,synthetic:true,definitionStatus:'DRAFT_SYNTHETIC',authorityScheme:'DEMO',eligibility:{basis:level?'STABLE_OFFERED_LEVEL':'REGISTERED_INSTITUTIONS',level:level??null,registeredInstitutionCount:ids.length,eligibleInstitutionCount:eligibleIds.length},total,items,legend:mapLegend(items,total.unit),unmappedInstitutionCount:partitions?.unmapped.length??0,geometry:{type:'FeatureCollection',features},geometryCoverage:{expected:q.groupBy==='INSTITUTION'?0:groups.length,available:features.length,missingOrInvalid:q.groupBy==='INSTITUTION'?0:groups.length-features.length},disclaimer:'Draft register or offered-level denominator; approved metric eligibility, disclosure and historical approval pending. Geometry never confers authority.'};
+   return {root:{id:root.id,code:root.code,name:root.name,tier:root.tier},rootGeometry,geometryMode:q.geometryMode??'FULL',groupBy:q.groupBy,periodId:period.id,publicationVersion:publication.version,metric:m.code,metricVersion:m.version,dimensions:filters,synthetic:true,definitionStatus:'DRAFT_SYNTHETIC',authorityScheme:'DEMO',eligibility:{basis:level?'STABLE_OFFERED_LEVEL':'REGISTERED_INSTITUTIONS',level:level??null,registeredInstitutionCount:ids.length,eligibleInstitutionCount:eligibleIds.length},total,items,legend:mapLegend(items,total.unit),unmappedInstitutionCount:partitions?.unmapped.length??0,geometry:{type:'FeatureCollection',features},geometryCoverage:{expected:q.groupBy==='INSTITUTION'?0:groups.length,available:features.length,missingOrInvalid:q.groupBy==='INSTITUTION'||q.geometryMode==='NONE'?0:groups.length-features.length},disclaimer:'Draft register or offered-level denominator; approved metric eligibility, disclosure and historical approval pending. Geometry never confers authority.'};
   };
   return existingTx?work(existingTx):this.db.$transaction(work,{isolationLevel:'RepeatableRead',timeout:30000});
  }

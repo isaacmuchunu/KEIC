@@ -3,8 +3,7 @@ import maplibregl,{type Map as MapInstance,type ExpressionSpecification} from 'm
 import 'maplibre-gl/dist/maplibre-gl.css';
 import type {GeographicReport} from './types';
 import {mapFeatures} from './scope.mjs';
-const palette=['#d7e8ec','#a8d3d8','#6cabb8','#347e99','#254970'];
-export function colour(value:string|null,breaks:string[]){if(value===null||!Number.isFinite(Number(value)))return '#c5cdd7';const b=breaks.map(Number);if(!b.length)return palette[2];if(b.length===1)return palette[2];let i=0;while(i<b.length-1&&Number(value)>=b[i+1])i++;return palette[Math.round(i*4/Math.max(1,b.length-1))];}
+import {palette,colour} from './lib/map-colours';
 export function ScopeMap({report,onDrill}:{report:GeographicReport;onDrill:(id:string)=>void}){
  const container=useRef<HTMLDivElement>(null),callback=useRef(onDrill);callback.current=onDrill;
  const [failed,setFailed]=useState(false);

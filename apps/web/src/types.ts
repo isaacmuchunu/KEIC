@@ -10,10 +10,10 @@ export interface Bootstrap{actorId:string;contexts:Context[];periods:Period[];pu
 export interface Stats{value:string|null;unit:string;status:'AVAILABLE'|'PARTIAL'|'UNAVAILABLE'|'SUPPRESSED';reason:string|null;reportingInstitutions:number;expectedInstitutions:number;coveragePercent:string|null;numerator:string|null;denominator:string|null;missingMeasureRows:number}
 export interface Item extends Area{statistics:Stats;geometryStatus:string;proxy:boolean|null;drillable:boolean}
 export type GeometryFeature=Feature<Polygon|MultiPolygon,{id:string;name:string;geometryStatus:string;proxy?:boolean;value?:string|null;status?:string;[key:string]:unknown}>;
-export interface GeographicReport{kind:'GEOGRAPHIC';root:Area;groupBy:Tier;total:Stats;items:Item[];geometry:FeatureCollection<Polygon|MultiPolygon,GeometryFeature['properties']>;rootGeometry:GeometryFeature|null;geometryCoverage:{expected:number;available:number;missingOrInvalid:number};legend:{breaks:string[];unit:string;missingCount:number;partialCount:number};unmappedInstitutionCount:number;disclaimer:string;synthetic:boolean}
+export interface GeographicReport{kind:'GEOGRAPHIC';geometryMode?:'FULL'|'NONE';root:Area;groupBy:Tier;total:Stats;items:Item[];geometry:FeatureCollection<Polygon|MultiPolygon,GeometryFeature['properties']>;rootGeometry:GeometryFeature|null;geometryCoverage:{expected:number;available:number;missingOrInvalid:number};legend:{breaks:string[];unit:string;missingCount:number;partialCount:number};unmappedInstitutionCount:number;disclaimer:string;synthetic:boolean}
 export interface SchoolReport{kind:'INSTITUTION';root:Area;total:Stats;synthetic:boolean}
 export type Report=GeographicReport|SchoolReport;
-export interface Query{rootId:string;periodId:string;publicationVersion:number;domain:Domain;purpose:string;metric:string;dimensions:string}
+export interface Query{geometryMode?:'FULL'|'NONE';rootId:string;periodId:string;publicationVersion:number;domain:Domain;purpose:string;metric:string;dimensions:string}
 
 export type SectionName='priority'|'interventions'|'freshness';
 export interface Priority{activeCount:number;overdueCount:number;truncated?:boolean;items:{id:string;institution:{name:string}|null;rule:string;severity:string;state:string;assigned:boolean;overdue:boolean;reviewDueAt:string|null}[]}

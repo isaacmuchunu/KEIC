@@ -63,6 +63,7 @@ class CaseMutation extends SectionQuery{
 }
 const casePermission=(action:CaseAction)=>action==='assign'||action==='escalate'?'risk:case:assign':['verify','dismiss','resolve','close','reopen'].includes(action)?'risk:case:verify':'risk:case:work';
 class ReportQuery extends SectionQuery{
+ @IsOptional() @IsIn(['FULL','NONE']) geometryMode?:'FULL'|'NONE';
  @IsString() @Length(1,80) metric:string;
  @IsOptional() @IsString() @Length(2,2000) dimensions?:string;
 }
@@ -195,7 +196,7 @@ export class WorkspaceService{
  async activity(actor:string,assignmentId:string,q:DataQuery){return this.run(actor,async tx=>{
   const a=(await this.assignments(tx,actor,assignmentId))[0];if(!a||rootOf(a)?.id!==q.rootId||!a.entitlements.some(e=>e.domain===q.domain&&e.purpose===q.purpose&&e.sensitivity==='INTERNAL')||(['TSC','DEMO-TSC'].includes(a.organisation.code)&&q.domain!=='WORKFORCE'))throw new NotFoundException();
   // Only events explicitly bound to this selected assignment; omit payloads, actor identifiers and other users.
-  const rows=await tx.auditEvent.findMany({where:{actor,detail:{path:['assignmentId'],equals:assignmentId},action:{startsWith:'workspace.'}},select:{id:true,action:true,createdAt:true},orderBy:[{createdAt:'desc'},{id:'asc'}],take:101});
+  const rows=await tx.auditEvent.findMany({where:{actor,AND:[{detail:{path:['assignmentId'],equals:assignmentId}},{detail:{path:['domain'],equals:q.domain}},{detail:{path:['purpose'],equals:q.purpose}}],action:{startsWith:'workspace.'}},select:{id:true,action:true,createdAt:true},orderBy:[{createdAt:'desc'},{id:'asc'}],take:101});
   return {items:rows.slice(0,100),truncated:rows.length>100,synthetic:true,scope:'PERSONAL_ASSIGNMENT_ACTIVITY_ONLY'};
  });}
  async rules(actor:string,assignmentId:string,q:DataQuery){return this.run(actor,async tx=>{
