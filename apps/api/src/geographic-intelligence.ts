@@ -72,7 +72,7 @@ export class GeographicIntelligenceService{
    const gradeCode=filters.gradeCode??filters.originGradeCode;
    const grade=gradeCode?await tx.gradeReference.findUnique({where:{curriculumId_code:{curriculumId:period.curriculumId,code:gradeCode}}}):null;
    if(gradeCode&&!grade)throw new BadRequestException('Unknown curriculum grade');
-   if(filters.level&&(!['PRE_PRIMARY','PRIMARY','JUNIOR','SENIOR'].includes(filters.level)||(grade&&grade.level!==filters.level)))throw new BadRequestException('Incompatible grade and level');
+   if(filters.level&&(!['PRE_PRIMARY','PRIMARY','JUNIOR','SENIOR','SNE'].includes(filters.level)||(grade&&grade.level!==filters.level)))throw new BadRequestException('Incompatible grade and level');
    const level=(grade?.level??filters.level) as import('@prisma/client').Level|undefined;
    let eligibleIds=ids;
    if(level){

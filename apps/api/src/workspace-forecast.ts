@@ -43,7 +43,7 @@ export async function forecastRead(tx:Prisma.TransactionClient,actor:string,assi
  if(gradeCode&&!grade)throw new BadRequestException('Unknown grade');
  const level=(grade?.level??filters.level) as Level|undefined;
  if(level){
-  if(!['PRE_PRIMARY','PRIMARY','JUNIOR','SENIOR'].includes(level)||grade&&filters.level&&grade.level!==filters.level)throw new BadRequestException('Invalid level');
+  if(!['PRE_PRIMARY','PRIMARY','JUNIOR','SENIOR','SNE'].includes(level)||grade&&filters.level&&grade.level!==filters.level)throw new BadRequestException('Invalid level');
   const levels=await tx.institutionLevel.findMany({where:{institutionId:{in:ids},level,validFrom:{lte:now},OR:[{validUntil:null},{validUntil:{gt:start}}]},take:1001});
   if(levels.length>500||new Set(levels.map(x=>x.institutionId)).size!==levels.length||levels.some(x=>x.validFrom>start||x.validUntil&&x.validUntil<anchor.endsAt))return unavailable('CHANGING_LEVEL_ELIGIBILITY');
   eligible=levels.map(x=>x.institutionId).sort();

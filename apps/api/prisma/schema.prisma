@@ -24,6 +24,7 @@ enum Level {
   PRIMARY
   JUNIOR
   SENIOR
+  SNE
 }
 enum Quality {
   DRAFT

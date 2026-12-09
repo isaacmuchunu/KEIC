@@ -22,7 +22,7 @@ export async function loadScenarioBaseline(tx:Prisma.TransactionClient,q:Baselin
  if(f.gradeCode&&!grade)throw new BadRequestException('Unknown grade');
  const level=(grade?.level??f.level) as Level|undefined;
  if(level){
-  if(!['PRE_PRIMARY','PRIMARY','JUNIOR','SENIOR'].includes(level)||grade&&f.level&&grade.level!==f.level)throw new BadRequestException('Incompatible level');
+  if(!['PRE_PRIMARY','PRIMARY','JUNIOR','SENIOR','SNE'].includes(level)||grade&&f.level&&grade.level!==f.level)throw new BadRequestException('Incompatible level');
   const levels=await tx.institutionLevel.findMany({where:{institutionId:{in:schoolIds},level,validFrom:{lte:now},OR:[{validUntil:null},{validUntil:{gt:period.startsAt}}]},take:1001});
   if(levels.length>500||new Set(levels.map(x=>x.institutionId)).size!==levels.length||levels.some(x=>x.validFrom>period.startsAt||x.validUntil&&x.validUntil<=now))throw new ConflictException('Changing level eligibility');
   eligible=levels.map(x=>x.institutionId);

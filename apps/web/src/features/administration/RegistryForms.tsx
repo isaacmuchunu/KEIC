@@ -1,3 +1,4 @@
+import {educationLevels,levelLabels} from '../../lib/education-levels';
 import {useState,type FormEvent} from 'react';
 import {Panel} from '../../components/Panel';
 import type {Administration} from './types';
@@ -8,7 +9,7 @@ export function SchoolForm({data,busy,onCreate}:{data:Administration;busy:boolea
  <label className="field">Education sub-county<select required value={jurisdictionId} onChange={e=>J(e.target.value)}><option value="">Select authorised sub-county</option>{data.jurisdictions.filter(j=>j.tier==='SUBCOUNTY').map(j=><option key={j.id} value={j.id}>{j.name}</option>)}</select></label>
  <label className="field">Institution code<input required pattern="DEMO-[A-Z0-9\-]{1,50}" value={code} onChange={e=>C(e.target.value.toUpperCase())} placeholder="DEMO-…"/></label>
  <label className="field sm:col-span-2">Institution name<input required maxLength={120} value={name} onChange={e=>N(e.target.value)}/></label>
- <div className="flex flex-wrap gap-4 sm:col-span-2">{['PRE_PRIMARY','PRIMARY','JUNIOR','SENIOR'].map(l=><label className="flex items-center gap-2 text-xs" key={l}><input type="checkbox" checked={levels.includes(l)} onChange={e=>L(v=>e.target.checked?[...v,l]:v.filter(x=>x!==l))}/>{l.replace('_',' ')}</label>)}</div>
+ <div className="flex flex-wrap gap-4 sm:col-span-2">{educationLevels.map(l=><label className="flex items-center gap-2 text-xs" key={l}><input type="checkbox" checked={levels.includes(l)} onChange={e=>L(v=>e.target.checked?[...v,l]:v.filter(x=>x!==l))}/>{levelLabels[l]}</label>)}</div>
  </fieldset><label className="flex gap-2 text-xs"><input type="checkbox" checked={confirm} onChange={e=>F(e.target.checked)} disabled={busy}/>Confirm creation of synthetic institution.</label><button type="submit" className="primary" disabled={busy||!confirm||!levels.length||!jurisdictionId}>Create institution</button></form></Panel>
 }
 export function SourceForm({busy,onCreate}:{busy:boolean;onCreate:(d:{code:string;name:string;refreshHours:number})=>void}){
