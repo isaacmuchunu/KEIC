@@ -3,6 +3,7 @@ const {RiskService}=require('../dist/risk');const {RiskCaseService}=require('../
 const {InterventionExecutionService}=require('../dist/intervention-execution');
 const {InterventionOutcomeService}=require('../dist/intervention-outcomes');const {AccessService}=require('../dist/auth');const {IngestionService}=require('../dist/ingestion');const {PublicationService}=require('../dist/publication');const {OutboxWorker}=require('../dist/worker/outbox');const {materialise}=require('../dist/worker/materialise');
 const {InterventionGeographyService}=require('../dist/intervention-geography');
+const {WorkspaceService}=require('../dist/workspace');const {GeographicIntelligenceService}=require('../dist/geographic-intelligence');const {IntelligenceService}=require('../dist/intelligence');const {RiskPriorityService}=require('../dist/risk-priority');
 const db=new PrismaClient();
 test('E11 evidence-bound proposal, revision, distinct approvals and monetary authority',async()=>{
  assert.equal(process.env.KEIC_DISPOSABLE_DB,'YES');
@@ -28,10 +29,18 @@ test('E11 evidence-bound proposal, revision, distinct approvals and monetary aut
  await cases.mutate(reviewer.id,c.id,{...scope,action:'verify',expectedVersion:c.version,rationale:'Synthetic independent review for E11 fixture',evidenceId:baseline.id});
  assert.equal((await service.recommend(author.id,c.id,scope)).operationalAction,false);
  await assert.rejects(()=>service.create(author.id,{...proposal,targetDirection:'LOWER',targetValue:'20'}),e=>e.getStatus()===400);
- const i=await service.create(author.id,proposal);
+ const ws=new WorkspaceService(db,new GeographicIntelligenceService(db),new IntelligenceService(db,new AccessService(db)),new RiskPriorityService(risk),cases,new InterventionGeographyService(risk),service,risk);
+ const pubVersion=(await db.dataPublication.findFirstOrThrow({orderBy:{version:'desc'}})).version;
+ const wq={...scope,rootId:school.id,periodId:c.periodId,publicationVersion:pubVersion};
+ const initial=await ws.interventionList(author.id,a.id,wq);assert.equal(initial.eligibleCases.some(x=>x.id===c.id),true);
+ assert.equal((await ws.interventionRecommend(author.id,a.id,c.id,wq)).evidence.some(e=>e.id===baseline.id),true);
+ await assert.rejects(()=>ws.interventionCreate(author.id,r.id,{...wq,...proposal}),e=>e.getStatus()===404);
+ const i=await ws.interventionCreate(author.id,a.id,{...wq,...proposal});
+ const created=await ws.interventionDetail(author.id,a.id,i.id,wq);assert.equal(created.canRevise,true);assert.deepEqual(created.actions,['submit','cancel']);
+ await assert.rejects(()=>ws.interventionDetail(author.id,a.id,i.id,{...wq,rootId:other.id}),e=>e.getStatus()===404);
  const action=(who,version,action)=>service.mutate(who,i.id,{...scope,expectedVersion:version,action,rationale:'Synthetic workflow transition'});
  await assert.rejects(()=>action(author.id,0,'review'),e=>e.getStatus()===403);
- await action(author.id,0,'submit');await action(reviewer.id,1,'review');
+ await ws.interventionAction(author.id,a.id,i.id,{...wq,expectedVersion:0,action:'submit',rationale:'Submit synthetic plan for review'});await ws.interventionAction(reviewer.id,r.id,i.id,{...wq,expectedVersion:1,action:'review',rationale:'Review synthetic plan independently'});
  const authority=async(assignmentId,action,monetaryLimit)=>db.approvalAuthority.create({data:{assignmentId,category:proposal.category,action,monetaryLimit,validFrom:new Date('2026-01-01')}});
  const tech=await authority(r.id,'TECHNICAL',1000),weak=await authority(r.id,'TECHNICAL',500),fin=await authority(f.id,'FINANCIAL',1000),self=await authority(a.id,'TECHNICAL',1000);
  let p=(await service.detail(author.id,i.id,scope)).proposals[0];
@@ -39,17 +48,21 @@ test('E11 evidence-bound proposal, revision, distinct approvals and monetary aut
  await assert.rejects(()=>decide(author.id,2,self.id),e=>e.getStatus()===403);
  await assert.rejects(()=>decide(reviewer.id,2,weak.id),e=>e.getStatus()===403);
  await assert.rejects(()=>decide(finance.id,2,fin.id),e=>e.getStatus()===403);
- assert.equal((await decide(reviewer.id,2,tech.id,'REQUEST_REVISION')).state,'REVISION_REQUIRED');
+ const d=await ws.interventionDetail(reviewer.id,r.id,i.id,wq);assert.equal(d.stage,'TECHNICAL');assert.deepEqual(d.authorities.map(x=>x.id),[tech.id]);assert.equal((await ws.interventionDetail(author.id,a.id,i.id,wq)).authorities.length,0);
+ const alternate=await db.roleAssignment.create({data:{principalId:reviewer.id,organisationId:r.organisationId,roleId:r.roleId,institutionId:school.id,authorityScheme:'DEMO',validFrom:new Date('2026-01-01'),grantedBy:'fixture',entitlements:{create:{domain:'WORKFORCE',purpose:'DEMO',sensitivity:'INTERNAL'}}}});
+ await assert.rejects(()=>ws.interventionDecide(reviewer.id,alternate.id,i.id,{...wq,expectedVersion:2,proposalId:p.id,authorityId:tech.id,decision:'APPROVE',rationale:'Authority belongs to different assignment'}),e=>e.getStatus()===404);
+ await db.roleAssignment.update({where:{id:alternate.id},data:{revokedAt:new Date()}});
+ assert.equal((await ws.interventionDecide(reviewer.id,r.id,i.id,{...wq,expectedVersion:2,proposalId:p.id,authorityId:tech.id,decision:'REQUEST_REVISION',rationale:'Synthetic revision request'})).state,'REVISION_REQUIRED');
  await assert.rejects(()=>action(author.id,3,'submit'),e=>e.getStatus()===409);
  const {caseId,category,...revision}=proposal;
- await service.revise(author.id,i.id,{...revision,estimatedCost:'800',expectedVersion:3});
+ await ws.interventionRevise(author.id,a.id,i.id,{...wq,...revision,estimatedCost:'800',expectedVersion:3});
  await action(author.id,4,'submit');await action(reviewer.id,5,'review');
  const old=p.id;p=(await service.detail(author.id,i.id,scope)).proposals[0];
  assert.notEqual(old,p.id);assert.equal(p.revision,2);
  await assert.rejects(()=>decide(reviewer.id,6,tech.id,'APPROVE',old),e=>e.getStatus()===409);
  assert.equal((await decide(reviewer.id,6,tech.id)).state,'UNDER_REVIEW');
  await assert.rejects(()=>decide(reviewer.id,7,tech.id),e=>e.getStatus()===403);
- assert.equal((await decide(finance.id,7,fin.id)).state,'APPROVED');
+ assert.equal((await ws.interventionDecide(finance.id,f.id,i.id,{...wq,expectedVersion:7,proposalId:p.id,authorityId:fin.id,decision:'APPROVE',rationale:'Independent financial authority'})).state,'APPROVED');
  assert.equal((await service.detail(author.id,i.id,scope)).proposals[0].decisions.length,2);
  await assert.rejects(()=>db.interventionProposal.update({where:{id:p.id},data:{estimatedCost:1}}));
  await assert.rejects(()=>service.detail(author.id,i.id,{...scope,institutionId:other.id}),e=>e.getStatus()===404);
@@ -113,5 +126,9 @@ test('E11 evidence-bound proposal, revision, distinct approvals and monetary aut
  const report=await geography.read(national.id,gq);
  assert.equal(report.items.length,47);assert.equal(report.total.total,1);assert.equal(report.total.estimatedApprovedCost,'800.00');
  assert.equal(report.items.filter(x=>x.statistics.total===1).length,1);
+ const nq={...wq,rootId:root.id};const register=await ws.interventionList(national.id,nationalAssignment.id,nq);
+ assert.equal(register.items.length,1);assert.equal(register.readOnly,true);assert.equal(register.eligibleCases.length,0);
+ const read=await ws.interventionDetail(national.id,nationalAssignment.id,i.id,nq);assert.equal(read.readOnly,true);assert.equal(read.actions.length,0);assert.equal(read.authorities.length,0);
+ await assert.rejects(()=>ws.interventionAction(national.id,nationalAssignment.id,i.id,{...nq,expectedVersion:17,action:'cancel',rationale:'Unauthorized geographic mutation'}),e=>e.getStatus()===404);
  }finally{await db.$disconnect();}
 });
