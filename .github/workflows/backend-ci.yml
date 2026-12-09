@@ -48,6 +48,7 @@ jobs:
       - name: HA manifest policy regression
         working-directory: .
         run: node --test infra/production/render-ha.test.cjs
+      - run: node --check lib/database/pooled-gateway.cjs
       - run: pnpm prisma:validate
       - run: pnpm prisma:generate
       - run: pnpm test

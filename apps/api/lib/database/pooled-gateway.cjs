@@ -28,17 +28,7 @@ AS $scope$
  AND EXISTS(SELECT 1 FROM public."DomainEntitlement" e WHERE e."assignmentId"=a.id AND e.domain::text=domain_code AND e.purpose=purpose_code AND e.sensitivity='INTERNAL')
  AND NOT EXISTS(SELECT 1 FROM unnest(required_permissions) req(code) WHERE NOT EXISTS(SELECT 1 FROM public."RolePermission" rp JOIN public."Permission" perm ON perm.id=rp."permissionId" WHERE rp."roleId"=ar.id AND perm.code=req.code))
  LIMIT 1
-$scope// The pooled login has no direct table privileges. Only explicit signed commands are executable.
-const role='keic_pool_gateway',executor='keic_pool_executor';
-const report=require('./reporting-role.cjs');
-const inner='keic_reporting.resource_for_actor(text,text,text,text,integer,text,text,text,integer,text)';
-const publicSignature='keic_reporting.pooled_command(text,text)';
-const innerSql=report.sql
- .replace('CREATE FUNCTION keic_reporting.resource_indicator(assignment_id text','CREATE FUNCTION keic_reporting.resource_for_actor(actor_id text, assignment_id text')
- .replace('FROM keic_private.report_identity i\n   JOIN pg_catalog.pg_roles dbrole ON dbrole.oid=i.role_oid AND dbrole.rolname=i.login_name\n   JOIN public."Principal" u ON u.id=i.principal_id AND u.active','FROM public."Principal" u')
- .replace('WHERE i.login_name=session_user AND i.revoked_at IS NULL AND i.expires_at>moment','WHERE u.id=actor_id AND u.active');
-if(!innerSql.includes('WHERE u.id=actor_id AND u.active')||innerSql.includes('report_identity')||!innerSql.includes('resource_for_actor(actor_id'))throw Error('Reporting policy source changed');
-;
+$scope$`;
 const commandSql=`CREATE FUNCTION keic_reporting.pooled_command(envelope text, signature text) RETURNS jsonb
 LANGUAGE plpgsql VOLATILE SECURITY DEFINER SET search_path=pg_catalog,pg_temp SET timezone='UTC'
 AS $body$
