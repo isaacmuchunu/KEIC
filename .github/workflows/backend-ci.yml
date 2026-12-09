@@ -93,7 +93,7 @@ jobs:
             sleep 1
           done
           curl --fail --silent http://127.0.0.1:8000/health >/dev/null
-          (cd apps/api && node --test test/spreadsheet-integration.cjs)
+          (cd apps/api && node --test test/spreadsheet-integration.cjs && node --test test/school-master-integration.cjs)
       - name: Disposable logical backup and restore drill
         env:
           PG_CONTAINER: ${{ job.services.postgres.id }}

@@ -3,18 +3,22 @@ require('dotenv').config();
 const {PrismaClient}=require('@prisma/client');
 const {createHash}=require('node:crypto');
 const assert=require('node:assert/strict');
+let stage='configuration';
 const digest=v=>createHash('sha256').update(JSON.stringify(v)).digest('hex');
 const safe=(value,name)=>{const u=new URL(value??'');if(!['localhost','127.0.0.1','[::1]'].includes(u.hostname)||u.pathname!=='/'+name)throw Error('Explicit local CI database required');return u};
 async function snapshot(db){
+ stage='table-catalogue';
  const tables=await db.$queryRaw`SELECT tablename FROM pg_tables WHERE schemaname='public' ORDER BY tablename`;
  const result={};
  for(const {tablename} of tables){
   if(!/^[A-Za-z_][A-Za-z0-9_]*$/.test(tablename))throw Error('Unexpected table');
+  stage='table-content:'+tablename;
   const [count]=await db.$queryRawUnsafe('SELECT count(*)::int AS n FROM "'+tablename+'"');
   if(count.n>50000)throw Error('Synthetic verification bound exceeded');
   const rows=await db.$queryRawUnsafe('SELECT to_jsonb(t)::text AS row FROM "'+tablename+'" t ORDER BY to_jsonb(t)::text COLLATE "C"');
   result[tablename]={count:count.n,digest:digest(rows.map(r=>r.row))};
  }
+ stage='schema-controls';
  const controls=await db.$queryRaw`SELECT 'constraint' AS kind, c.conname AS name, c.conrelid::regclass::text AS target, pg_get_constraintdef(c.oid) AS definition FROM pg_constraint c JOIN pg_namespace n ON n.oid=c.connamespace WHERE n.nspname='public'
  UNION ALL SELECT 'trigger', t.tgname, t.tgrelid::regclass::text, pg_get_triggerdef(t.oid) FROM pg_trigger t JOIN pg_class r ON r.oid=t.tgrelid JOIN pg_namespace n ON n.oid=r.relnamespace WHERE n.nspname='public' AND NOT t.tgisinternal
  UNION ALL SELECT 'policy', policyname, tablename, concat_ws('|',cmd,permissive,roles::text,qual,with_check) FROM pg_policies WHERE schemaname='public'
@@ -28,12 +32,14 @@ async function snapshot(db){
  if(a.host!==b.host)throw Error('Unexpected restore target');
  const source=new PrismaClient({datasourceUrl:a.href}),restore=new PrismaClient({datasourceUrl:b.href});
  try{
-  const [sa,sb]=await Promise.all([snapshot(source),snapshot(restore)]);
-  assert.deepEqual(sb,sa,'Restored table contents or schema controls differ');
+  const sa=await snapshot(source),sb=await snapshot(restore);
+  stage='compare-table-catalogue';assert.deepEqual(Object.keys(sb.tables),Object.keys(sa.tables));
+  for(const name of Object.keys(sa.tables)){stage='compare-table:'+name;assert.deepEqual(sb.tables[name],sa.tables[name]);}
+  stage='compare-schema-controls';assert.equal(sb.controlCount,sa.controlCount);assert.equal(sb.controlDigest,sa.controlDigest);
   for(const table of ['Institution','RawImportRecord','FactRevision','DataPublication','AuditEvent','ReportDocument'])assert.ok(sa.tables[table]?.count>0,'Missing exercised table '+table);
-  const row=await restore.rawImportRecord.findFirstOrThrow();
+  stage='immutability';const row=await restore.rawImportRecord.findFirstOrThrow();
   await assert.rejects(()=>restore.rawImportRecord.update({where:{id:row.id},data:{payloadHash:'restore-tamper'}}));
-  const batch=await restore.importBatch.findFirstOrThrow();
+  stage='restored-rls';const batch=await restore.importBatch.findFirstOrThrow();
   await restore.$transaction(async tx=>{
    await tx.$executeRawUnsafe('SET LOCAL ROLE keic_runtime');
    assert.equal(await tx.importBatch.count(),0);
@@ -45,4 +51,4 @@ async function snapshot(db){
   });
   console.log(JSON.stringify({synthetic:true,verified:true,tableCount:Object.keys(sa.tables).length,rowCount:Object.values(sa.tables).reduce((n,t)=>n+t.count,0),schemaControlCount:sa.controlCount,manifestSha256:digest(sa),scope:'LOGICAL_RESTORE_SINGLE_INSTANCE_ONLY'}));
  }finally{await source.$disconnect();await restore.$disconnect();}
-})().catch(()=>{console.error('Synthetic restore verification failed; sensitive rows omitted.');process.exitCode=1;});
+})().catch(()=>{console.error(JSON.stringify({error:'Synthetic restore verification failed',stage,code:typeof e.code==='string'?e.code:'UNKNOWN',sqlstate:typeof e.meta?.code==='string'?e.meta.code:undefined}));process.exitCode=1;});
