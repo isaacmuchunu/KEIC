@@ -20,9 +20,9 @@ export class OptimisationSave extends OptimisationInput{
  @IsUUID() requestId:string;
  @Matches(/^[a-f0-9]{64}$/) proposalDigest:string;
 }
-export function evaluateAllocation(b:Baseline,q:OptimisationInput){
+export function evaluateAllocation(b:Baseline,q:AllocationPolicy&{baselineDigest:string}){
  if(digest(b)!==q.baselineDigest)throw new ConflictException('Baseline changed');
  const {budgetKes,maxAddedUnits,maxTransferredUnits,growthBps,growthStressBps,costStressBps,unitCostKes,transferCostKes}=q;
  const policy={budgetKes,maxAddedUnits,maxTransferredUnits,growthBps,growthStressBps,costStressBps,unitCostKes,transferCostKes};
- try{const output=optimise(b,policy);return {...output,baselineDigest:q.baselineDigest,proposalDigest:digest({policy,output,baselineDigest:q.baselineDigest}),synthetic:true};}catch{throw new BadRequestException('Invalid or unverifiable allocation constraints');}
+ try{const output=optimise(b,policy);return {...output,policy,baselineDigest:q.baselineDigest,proposalDigest:digest({policy,output,baselineDigest:q.baselineDigest}),synthetic:true};}catch{throw new BadRequestException('Invalid or unverifiable allocation constraints');}
 }

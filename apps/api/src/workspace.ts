@@ -410,7 +410,7 @@ export class WorkspaceService{
   if(!s.can('scenario:optimise')||!s.can('scenario:draft'))throw new NotFoundException();
   const result=evaluateAllocation(await load(q),q);
   if(!result.assumptions||result.proposalDigest!==q.proposalDigest)throw new ConflictException('Proposal changed or no improvement');
-  const saved=await scenarioCreate(tx,s,{...q,assumptions:result.assumptions},load);
+  const saved=await scenarioCreate(tx,s,{...q,assumptions:result.assumptions},load,{policy:result.policy,policyVersion:result.policyVersion,proposalDigest:result.proposalDigest});
   await tx.auditEvent.create({data:{actor,action:'workspace.optimisation.save',target:saved.id,detail:{assignmentId,domain:q.domain,purpose:q.purpose,policyVersion:result.policyVersion,proposalDigest:result.proposalDigest,maxTransferredUnits:q.maxTransferredUnits}}});
   return saved;
  });}

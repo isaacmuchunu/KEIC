@@ -1198,6 +1198,7 @@ model ScenarioRun {
  inputDigest String
  baseline Json
  baselineDigest String
+ optimisation Json?
  assumptions Json
  result Json
  resultDigest String
