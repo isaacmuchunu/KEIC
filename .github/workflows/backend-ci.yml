@@ -129,7 +129,9 @@ jobs:
           export KEIC_SCHEMA_DATABASE_URL="postgresql://keic_prod_migrator:$migration_password@localhost:5432/keic_migration_ci"
           node scripts/migrate-production-schema.cjs | tee schema-migration-evidence.json
           node scripts/migrate-production-schema.cjs
-          docker exec "$PG_CONTAINER" psql -U keic -d keic_migration_ci -v ON_ERROR_STOP=1 -c 'DO $ BEGIN IF (SELECT count(*) FROM "Institution") <> 0 OR (SELECT count(*) FROM "ImportBatch") <> 0 OR has_database_privilege(\'keic_prod_api\',current_database(),\'CONNECT\') THEN RAISE EXCEPTION \'Unexpected seed or runtime access\'; END IF; END $;'
+          docker exec -i "$PG_CONTAINER" psql -U keic -d keic_migration_ci -v ON_ERROR_STOP=1 <<'SQL'
+          DO $$ BEGIN IF (SELECT count(*) FROM "Institution") <> 0 OR (SELECT count(*) FROM "ImportBatch") <> 0 OR has_database_privilege('keic_prod_api',current_database(),'CONNECT') THEN RAISE EXCEPTION 'Unexpected seed or runtime access'; END IF; END $$;
+          SQL
           docker exec "$PG_CONTAINER" dropdb -U keic keic_migration_ci
           docker exec "$PG_CONTAINER" psql -U keic -d postgres -v ON_ERROR_STOP=1 -c 'ALTER ROLE keic_prod_migrator NOLOGIN;'
       - uses: actions/upload-artifact@v4
