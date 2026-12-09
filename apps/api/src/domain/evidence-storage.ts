@@ -9,7 +9,7 @@ import {ServiceUnavailableException} from '@nestjs/common';
 export async function retainSyntheticEvidence(base64:string,sha256:string):Promise<boolean>{
  const mode=process.env.KEIC_EVIDENCE_MODE;
  if(!mode||mode==='DISABLED')return false;
- if(mode!=='LOCAL_SYNTHETIC'||process.env.NODE_ENV==='production')throw new ServiceUnavailableException('Evidence storage unavailable');
+ if(mode!=='LOCAL_SYNTHETIC'||process.env.NODE_ENV==='production'||process.env.KEIC_SYNTHETIC_IMPORTS!=='true')throw new ServiceUnavailableException('Evidence storage unavailable');
  const root=process.env.KEIC_EVIDENCE_DIR;
  const bytes=Buffer.from(base64,'base64');
  if(!root||!isAbsolute(root)||!bytes.length||bytes.length>180000||bytes.toString('base64')!==base64||!/^[a-f0-9]{64}$/.test(sha256)||createHash('sha256').update(bytes).digest('hex')!==sha256)throw new ServiceUnavailableException('Evidence integrity check failed');
