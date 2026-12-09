@@ -22,7 +22,7 @@ export function CaseActionForm({detail,busy,onSubmit}:{detail:CaseDetail;busy:bo
  if(detail.readOnly||!detail.actions.length)return <Panel title="Case actions"><p className="p-4 text-sm text-keic-muted">{detail.readOnly?'Geographic workspace: read-only investigation.':'No action is currently authorised for this assignment and case state.'}</p></Panel>;
  return <Panel title="Record a decision" description="Server-authorised actions only. Every decision is audited.">
   <form className="flex flex-col gap-4 p-4" onSubmit={submit}>
-   <label className="field">Action<select value={action} onChange={e=>{setAction(e.target.value as CaseAction);setConfirmed(false);setEvidence('');setOwner('');setDeadline('')}} disabled={busy} required><option value="">Select action</option>{detail.actions.map(a=><option key={a} value={a}>{human(a)}</option>)}</select></label>
+   <label className="field">Action<select aria-label="Action" value={action} onChange={e=>{setAction(e.target.value as CaseAction);setConfirmed(false);setEvidence('');setOwner('');setDeadline('')}} disabled={busy} required><option value="">Select action</option>{detail.actions.map(a=><option key={a} value={a}>{human(a)}</option>)}</select></label>
    {action&&assignmentAction(action)&&<>
     <label className="field">Assigned officer<select value={owner} onChange={e=>{setOwner(e.target.value);setConfirmed(false)}} disabled={busy} required><option value="">Select authorised officer</option>{detail.assignees.map(a=><option key={a.id} value={a.id}>{a.label}</option>)}</select></label>
     <label className="field">Review deadline (EAT)<input type="datetime-local" value={deadline} onChange={e=>{setDeadline(e.target.value);setConfirmed(false)}} disabled={busy} required/></label>

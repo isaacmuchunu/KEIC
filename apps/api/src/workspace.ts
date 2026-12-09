@@ -1,5 +1,5 @@
 import {Controller,Get,Post,Body,Param,Query,Req,UseGuards,Injectable,ForbiddenException,NotFoundException,BadRequestException,ServiceUnavailableException,ParseUUIDPipe,Header} from '@nestjs/common';
-import {ApiTags,ApiBearerAuth} from '@nestjs/swagger';
+import {ApiTags,ApiBearerAuth,IntersectionType} from '@nestjs/swagger';
 import {Domain,Prisma,Tier} from '@prisma/client';
 import {IsUUID,IsEnum,IsString,Length,IsOptional,IsInt,Min,Max,IsIn,IsISO8601} from 'class-validator';
 import {Type} from 'class-transformer';
@@ -15,7 +15,8 @@ import {freshness} from './domain/cross-domain';
 import {RiskPriorityService} from './risk-priority';
 import {RiskCaseService} from './risk-cases';
 import {InterventionGeographyService} from './intervention-geography';
-import {InterventionService} from './interventions';
+import {InterventionService,Create,Revise,Mutation,Decide} from './interventions';
+import {interventionRegister,interventionDetail,scopedIntervention,requireDirect,verifiedCase,type InterventionScope} from './workspace-intervention';
 class SectionQuery{
  @IsUUID() rootId:string;
  @IsUUID() periodId:string;
@@ -23,6 +24,10 @@ class SectionQuery{
  @IsString() @Length(1,80) purpose:string;
  @Type(()=>Number) @IsInt() @Min(1) @Max(2147483647) publicationVersion:number;
 }
+class InterventionCreate extends IntersectionType(SectionQuery,Create){}
+class InterventionRevise extends IntersectionType(SectionQuery,Revise){}
+class InterventionMutation extends IntersectionType(SectionQuery,Mutation){}
+class InterventionDecide extends IntersectionType(SectionQuery,Decide){}
 const caseActions=['acknowledge','review','verify','dismiss','resolve','close','reopen','assign','escalate'] as const;
 type CaseAction=typeof caseActions[number];
 class CaseMutation extends SectionQuery{
@@ -135,6 +140,47 @@ export class WorkspaceService{
   }
   return this.cases.mutate(actor,c.id,{...scope,action:q.action,expectedVersion:q.expectedVersion,rationale:q.rationale,ownerId:q.ownerId,dueAt:q.dueAt,evidenceId:q.evidenceId},tx);
  });}
+ private async interventionScope(tx:Prisma.TransactionClient,actor:string,assignmentId:string,q:SectionQuery):Promise<InterventionScope>{
+  if(process.env.KEIC_SYNTHETIC_RISK!=='true')throw new ForbiddenException('Synthetic risk only');
+  const a=(await this.assignments(tx,actor,assignmentId))[0];
+  if(!a||!can(a,q.domain,q.purpose,a.institution?'indicator:read':'indicator:geographic:read')||!can(a,q.domain,q.purpose,a.institution?'intervention:read':'intervention:geographic:read'))throw new NotFoundException();
+  const {schools}=await this.sectionScope(tx,a,q);
+  return {actor,assignmentId,schools,periodId:q.periodId,domain:q.domain,purpose:q.purpose,directInstitutionId:a.institutionId,can:permission=>can(a,q.domain,q.purpose,permission)};
+ }
+ async interventionList(actor:string,assignmentId:string,q:SectionQuery){return this.run(actor,async tx=>{
+  const s=await this.interventionScope(tx,actor,assignmentId,q),result=await interventionRegister(tx,s,this.interventions);
+  await tx.auditEvent.create({data:{actor,action:'workspace.intervention.list',target:q.rootId,detail:{assignmentId,count:result.items.length}}});return result;
+ });}
+ async interventionDetail(actor:string,assignmentId:string,id:string,q:SectionQuery){return this.run(actor,async tx=>{
+  const s=await this.interventionScope(tx,actor,assignmentId,q),result=await interventionDetail(tx,s,id,this.interventions);
+  await tx.auditEvent.create({data:{actor,action:'workspace.intervention.read',target:id,detail:{assignmentId,rootId:q.rootId}}});return result;
+ });}
+ async interventionRecommend(actor:string,assignmentId:string,id:string,q:SectionQuery){return this.run(actor,async tx=>{
+  const s=await this.interventionScope(tx,actor,assignmentId,q);await verifiedCase(tx,s,id,this.interventions);
+  const scope={institutionId:s.directInstitutionId!,domain:q.domain,purpose:q.purpose};
+  const result=await this.interventions.recommend(actor,id,scope,tx);
+  const evidence=await tx.riskEvaluation.findMany({where:{id:{in:result.evidence.map(e=>e.id)},indicator:{suppressed:false,value:{not:null}}},select:{id:true,observedValue:true,evaluatedAt:true,ruleVersion:{select:{operator:true,threshold:true}},indicator:{select:{publication:{select:{version:true}},value:true}}}});
+  return {...result,evidence};
+ });}
+ async interventionCreate(actor:string,assignmentId:string,q:InterventionCreate){return this.risk.run(actor,async tx=>{
+  const s=await this.interventionScope(tx,actor,assignmentId,q);requireDirect(s,q.institutionId,'intervention:draft');await verifiedCase(tx,s,q.caseId,this.interventions);
+  return this.interventions.create(actor,q,tx);
+ });}
+ async interventionRevise(actor:string,assignmentId:string,id:string,q:InterventionRevise){return this.risk.run(actor,async tx=>{
+  const s=await this.interventionScope(tx,actor,assignmentId,q);requireDirect(s,q.institutionId,'intervention:draft');
+  const {institutionId}=await scopedIntervention(tx,s,id,this.interventions);if(institutionId!==q.institutionId)throw new NotFoundException();
+  return this.interventions.revise(actor,id,q,tx);
+ });}
+ async interventionAction(actor:string,assignmentId:string,id:string,q:InterventionMutation){return this.risk.run(actor,async tx=>{
+  const s=await this.interventionScope(tx,actor,assignmentId,q);requireDirect(s,q.institutionId,q.action==='review'?'intervention:review':'intervention:draft');
+  const {institutionId}=await scopedIntervention(tx,s,id,this.interventions);if(institutionId!==q.institutionId)throw new NotFoundException();
+  return this.interventions.mutate(actor,id,q,tx);
+ });}
+ async interventionDecide(actor:string,assignmentId:string,id:string,q:InterventionDecide){return this.risk.run(actor,async tx=>{
+  const s=await this.interventionScope(tx,actor,assignmentId,q);requireDirect(s,q.institutionId,'intervention:approve');
+  const {institutionId}=await scopedIntervention(tx,s,id,this.interventions);if(institutionId!==q.institutionId||!await tx.approvalAuthority.findFirst({where:{id:q.authorityId,assignmentId}}))throw new NotFoundException();
+  return this.interventions.decide(actor,id,q,tx);
+ });}
  async section(actor:string,assignmentId:string,section:string,q:SectionQuery){return this.run(actor,async tx=>{
   const a=(await this.assignments(tx,actor,assignmentId))[0];
   if(!a||!can(a,q.domain,q.purpose,a.institution?'indicator:read':'indicator:geographic:read'))throw new NotFoundException();
@@ -210,5 +256,12 @@ export class WorkspaceController{
  @Get(':assignmentId/sections/:section') @Header('Cache-Control','no-store') section(@Req() r:ActorRequest,@Param('assignmentId',ParseUUIDPipe) id:string,@Param('section') section:string,@Query() q:SectionQuery){return this.service.section(r.actor,id,section,q);}
  @Get(':assignmentId/cases/:caseId') @Header('Cache-Control','no-store') caseDetail(@Req() r:ActorRequest,@Param('assignmentId',ParseUUIDPipe) id:string,@Param('caseId',ParseUUIDPipe) caseId:string,@Query() q:SectionQuery){return this.service.caseDetail(r.actor,id,caseId,q);}
  @Post(':assignmentId/cases/:caseId/actions') @Header('Cache-Control','no-store') caseAction(@Req() r:ActorRequest,@Param('assignmentId',ParseUUIDPipe) id:string,@Param('caseId',ParseUUIDPipe) caseId:string,@Body() q:CaseMutation){return this.service.caseAction(r.actor,id,caseId,q);}
+ @Get(':assignmentId/interventions') @Header('Cache-Control','no-store') interventionList(@Req() r:ActorRequest,@Param('assignmentId',ParseUUIDPipe) id:string,@Query() q:SectionQuery){return this.service.interventionList(r.actor,id,q);}
+ @Get(':assignmentId/interventions/recommendations/:caseId') @Header('Cache-Control','no-store') interventionRecommend(@Req() r:ActorRequest,@Param('assignmentId',ParseUUIDPipe) id:string,@Param('caseId',ParseUUIDPipe) caseId:string,@Query() q:SectionQuery){return this.service.interventionRecommend(r.actor,id,caseId,q);}
+ @Post(':assignmentId/interventions') @Header('Cache-Control','no-store') interventionCreate(@Req() r:ActorRequest,@Param('assignmentId',ParseUUIDPipe) id:string,@Body() q:InterventionCreate){return this.service.interventionCreate(r.actor,id,q);}
+ @Get(':assignmentId/interventions/:interventionId') @Header('Cache-Control','no-store') interventionDetail(@Req() r:ActorRequest,@Param('assignmentId',ParseUUIDPipe) id:string,@Param('interventionId',ParseUUIDPipe) iid:string,@Query() q:SectionQuery){return this.service.interventionDetail(r.actor,id,iid,q);}
+ @Post(':assignmentId/interventions/:interventionId/revise') @Header('Cache-Control','no-store') interventionRevise(@Req() r:ActorRequest,@Param('assignmentId',ParseUUIDPipe) id:string,@Param('interventionId',ParseUUIDPipe) iid:string,@Body() q:InterventionRevise){return this.service.interventionRevise(r.actor,id,iid,q);}
+ @Post(':assignmentId/interventions/:interventionId/actions') @Header('Cache-Control','no-store') interventionAction(@Req() r:ActorRequest,@Param('assignmentId',ParseUUIDPipe) id:string,@Param('interventionId',ParseUUIDPipe) iid:string,@Body() q:InterventionMutation){return this.service.interventionAction(r.actor,id,iid,q);}
+ @Post(':assignmentId/interventions/:interventionId/decisions') @Header('Cache-Control','no-store') interventionDecide(@Req() r:ActorRequest,@Param('assignmentId',ParseUUIDPipe) id:string,@Param('interventionId',ParseUUIDPipe) iid:string,@Body() q:InterventionDecide){return this.service.interventionDecide(r.actor,id,iid,q);}
  @Get(':assignmentId/report') @Header('Cache-Control','no-store') report(@Req() r:ActorRequest,@Param('assignmentId',ParseUUIDPipe) id:string,@Query() q:ReportQuery){return this.service.report(r.actor,id,q);}
 }

@@ -22,17 +22,17 @@ class Proposal extends RiskScope{
  @IsISO8601({strict:true}) deadline:string;
  @IsArray() @ArrayMinSize(1) @ArrayMaxSize(20) @ValidateNested({each:true}) @Type(()=>Milestone) milestones:Milestone[];
 }
-class Create extends Proposal{
+export class Create extends Proposal{
  @IsUUID() caseId:string;
  @IsString() @Length(3,80) category:string;
 }
-class Revise extends Proposal{@IsInt() @Min(0) @Max(2147483646) expectedVersion:number;}
-class Mutation extends RiskScope{
+export class Revise extends Proposal{@IsInt() @Min(0) @Max(2147483646) expectedVersion:number;}
+export class Mutation extends RiskScope{
  @IsInt() @Min(0) @Max(2147483646) expectedVersion:number;
  @IsString() @Length(5,500) rationale:string;
  @IsIn(['submit','review','cancel']) action:InterventionAction;
 }
-class Decide extends RiskScope{
+export class Decide extends RiskScope{
  @IsInt() @Min(0) @Max(2147483646) expectedVersion:number;
  @IsUUID() proposalId:string;
  @IsUUID() authorityId:string;
@@ -80,14 +80,14 @@ export class InterventionService{
   if(q.targetDirection==='HIGHER'?!targetValue.gt(e.indicator.value):!targetValue.lt(e.indicator.value))throw new BadRequestException('Target must improve on baseline in chosen direction');
   return {authorId:actor,title:q.title.trim(),rationale:q.rationale.trim(),expectedOutcome:q.expectedOutcome.trim(),estimatedCost,currency:'KES',targetValue,targetDirection:q.targetDirection,evidenceEvaluationId:e.id,actionPlan:{milestones:q.milestones.map((m,index)=>({key:index+1,title:m.title.trim(),dueAt:new Date(m.dueAt).toISOString()}))}};
  }
- async recommend(actor:string,caseId:string,q:RiskScope){return this.risk.run(actor,async tx=>{
+ async recommend(actor:string,caseId:string,q:RiskScope,existingTx?:Prisma.TransactionClient){const work=async(tx:Prisma.TransactionClient)=>{
   await this.risk.authorise(tx,actor,q,'intervention:draft');const c=await this.scopedCase(tx,caseId,q);
   if(c.state!=='VERIFIED')throw new ConflictException('Verified risk case required');
   const evidence=await tx.riskEvaluation.findMany({where:{caseId,result:'BREACH'},select:{id:true,explanation:true,indicatorId:true},orderBy:{evaluatedAt:'desc'},take:10});
   await tx.auditEvent.create({data:{actor,action:'intervention.recommendation.read',target:caseId,detail:{domain:q.domain}}});
   return {...recommendations(q.domain),caseId,evidence,synthetic:true};
- });}
- async create(actor:string,q:Create){return this.risk.run(actor,async tx=>{
+ };return existingTx?work(existingTx):this.risk.run(actor,work);}
+ async create(actor:string,q:Create,existingTx?:Prisma.TransactionClient){const work=async(tx:Prisma.TransactionClient)=>{
   await this.risk.authorise(tx,actor,q,'intervention:draft');const c=await this.scopedCase(tx,q.caseId,q);
   if(c.state!=='VERIFIED')throw new ConflictException('Verified risk case required');
   if(!categories[q.domain]?.includes(q.category))throw new BadRequestException('Unsupported category');
@@ -97,15 +97,15 @@ export class InterventionService{
   await tx.auditEvent.create({data:{actor,action:'intervention.drafted',target:i.id,detail:{caseId:c.id}}});
   await tx.outboxEvent.create({data:{eventType:'intervention.changed',aggregateType:'Intervention',aggregateId:i.id,aggregateVersion:0,payload:{interventionId:i.id,state:'DRAFT',synthetic:true}}});
   return {id:i.id,state:i.state,version:i.version,synthetic:true};
- });}
- async revise(actor:string,id:string,q:Revise){return this.risk.run(actor,async tx=>{
+ };return existingTx?work(existingTx):this.risk.run(actor,work);}
+ async revise(actor:string,id:string,q:Revise,existingTx?:Prisma.TransactionClient){const work=async(tx:Prisma.TransactionClient)=>{
   await this.risk.authorise(tx,actor,q,'intervention:draft');const {i,c,p}=await this.scoped(tx,id,q);
   if(i.version!==q.expectedVersion||!['DRAFT','REVISION_REQUIRED'].includes(i.state)||c.state!=='VERIFIED'||p.authorId!==actor)throw new ConflictException('Revision not permitted');
   const proposal=await this.proposalData(tx,c.id,q,actor);
   await tx.interventionProposal.create({data:{...proposal,interventionId:id,revision:p.revision+1}});
   return this.transition(tx,id,i.version,i.state,i.state,'REVISED',actor,q.rationale,{deadline:new Date(q.deadline)});
- });}
- async mutate(actor:string,id:string,q:Mutation){return this.risk.run(actor,async tx=>{
+ };return existingTx?work(existingTx):this.risk.run(actor,work);}
+ async mutate(actor:string,id:string,q:Mutation,existingTx?:Prisma.TransactionClient){const work=async(tx:Prisma.TransactionClient)=>{
   await this.risk.authorise(tx,actor,q,q.action==='review'?'intervention:review':'intervention:draft');const {i,c,p}=await this.scoped(tx,id,q);
   if(i.version!==q.expectedVersion)throw new ConflictException('Stale intervention version');
   if(q.action==='review'?actor===p.authorId:actor!==p.authorId)throw new ForbiddenException('Independent review / proposal owner required');
@@ -114,8 +114,8 @@ export class InterventionService{
   if(q.action==='submit'&&i.state==='REVISION_REQUIRED'&&p.decisions.length)throw new ConflictException('New proposal revision required');
   let next:InterventionState;try{next=interventionNext(i.state,q.action);}catch{throw new ConflictException('Invalid intervention transition');}
   return this.transition(tx,id,i.version,i.state,next,q.action,actor,q.rationale);
- });}
- async decide(actor:string,id:string,q:Decide){return this.risk.run(actor,async tx=>{
+ };return existingTx?work(existingTx):this.risk.run(actor,work);}
+ async decide(actor:string,id:string,q:Decide,existingTx?:Prisma.TransactionClient){const work=async(tx:Prisma.TransactionClient)=>{
   await this.risk.authorise(tx,actor,q,'intervention:approve');const {i,c,p}=await this.scoped(tx,id,q);
   if(i.version!==q.expectedVersion||i.state!=='UNDER_REVIEW'||p.id!==q.proposalId||c.state!=='VERIFIED'||!i.deadline||i.deadline<=new Date())throw new ConflictException('Current reviewed proposal required');
   if(p.authorId===actor||p.decisions.some(d=>d.actorId===actor))throw new ForbiddenException('Independent stage approver required');
@@ -128,7 +128,7 @@ export class InterventionService{
   await tx.interventionDecision.create({data:{proposalId:p.id,authorityId:authority.id,actorId:actor,stage,decision:q.decision,rationale:q.rationale}});
   const next=q.decision==='REJECT'?'REJECTED':q.decision==='REQUEST_REVISION'?'REVISION_REQUIRED':stage==='TECHNICAL'&&p.estimatedCost.gt(0)?'UNDER_REVIEW':'APPROVED';
   return this.transition(tx,id,i.version,i.state,next,'DECISION_'+stage,actor,q.rationale);
- });}
+ };return existingTx?work(existingTx):this.risk.run(actor,work);}
  async dashboard(actor:string,q:RiskScope,existingTx?:Prisma.TransactionClient,periodId?:string){const work=async(tx:Prisma.TransactionClient)=>{
   await this.risk.authorise(tx,actor,q,'intervention:read');
   const rows=await tx.intervention.findMany({where:{riskCase:{institutionId:q.institutionId,periodId,rule:{domain:q.domain,purpose:q.purpose,scopeKey:'INSTITUTION:'+q.institutionId,code:{startsWith:'DEMO-RISK-'}}}},include:{proposals:{orderBy:{revision:'desc'},take:1},tasks:true,outcomes:{orderBy:{verifiedAt:'desc'},take:1}},take:501});
