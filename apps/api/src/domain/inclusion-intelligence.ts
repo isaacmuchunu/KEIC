@@ -47,7 +47,7 @@ export function inclusionAnalysis(input:{kind:InclusionKind;filters:InclusiveFil
  // This is a synthetic heuristic, not a complete anti-differencing privacy guarantee.
  const suppress=input.kind==='INCLUSION'&&reporting>0&&(!complete||[...Object.values(counts),counts.enrolled-counts.supportRequired,counts.supportRequired-counts.supportPlanned,counts.supportRequired-counts.supportReceived].some(small));
  const status=suppress?'SUPPRESSED':!reporting?'UNAVAILABLE':complete?'AVAILABLE':'PARTIAL';
- const visible=reporting>0&&!suppress,ratio=visible&&counts[spec.need]>0?Math.min(counts[spec.ready],counts[spec.need])/counts[spec.need]*100:null;
+ const visible=reporting>0&&!suppress,ratio=visible&&counts[spec.need]>0?(counts[spec.need]-gap)/counts[spec.need]*100:null;
  const allowRows=input.kind!=='INCLUSION'&&input.allowSchoolResources;
  const schools=[...input.schools].sort((a,b)=>a.code.localeCompare(b.code)||a.id.localeCompare(b.id));
  const local=allowRows?schools.slice(input.page*100,input.page*100+100).map(s=>{const r=index.get(s.id);return {...s,counts:r?Object.fromEntries(spec.fields.map(k=>[k,Number(r.payload[k])])):null,gap:r?Math.max(Number(r.payload[spec.need])-Number(r.payload[spec.ready]),0):null};}):[];
