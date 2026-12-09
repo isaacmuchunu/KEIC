@@ -7,7 +7,7 @@ test('workspace context isolates national, county, subcounty and institution ass
  const n=await db.roleAssignment.findFirstOrThrow({where:{principalId:national.id,jurisdictionId:root.id}}),c=await db.roleAssignment.findFirstOrThrow({where:{principalId:county.id,jurisdictionId:kiambu.id}});
  const scde=await db.principal.create({data:{subject:'demo-e12-scde',issuer:'https://keic.invalid/test'}});
  const a=await db.roleAssignment.create({data:{principalId:scde.id,roleId:n.roleId,organisationId:n.organisationId,jurisdictionId:sub.id,authorityScheme:'DEMO',validFrom:new Date('2026-01-01'),grantedBy:'fixture',entitlements:{create:{domain:'LEARNERS',purpose:'DEMO',sensitivity:'INTERNAL'}}}});
- const risk=new RiskService(db);const service=new WorkspaceService(db,new GeographicIntelligenceService(db),new IntelligenceService(db,new AccessService(db)),new RiskPriorityService(risk),new RiskCaseService(risk),new InterventionGeographyService(risk),new InterventionService(risk));
+ const risk=new RiskService(db);const service=new WorkspaceService(db,new GeographicIntelligenceService(db),new IntelligenceService(db,new AccessService(db)),new RiskPriorityService(risk),new RiskCaseService(risk),new InterventionGeographyService(risk),new InterventionService(risk),risk);
  const period=await db.academicPeriod.findUniqueOrThrow({where:{code:'DEMO-2026-T1'}}),pub=await db.dataPublication.findFirstOrThrow({orderBy:{version:'desc'}});
  const q={rootId:root.id,periodId:period.id,publicationVersion:pub.version,domain:'LEARNERS',purpose:'DEMO',metric:'reported_enrolment'};
  const context=await service.bootstrap(scde.id);assert.equal(context.contexts.length,1);assert.equal(context.contexts[0].root.id,sub.id);assert.deepEqual(context.contexts[0].grants.map(g=>g.domain),['LEARNERS']);
@@ -51,6 +51,16 @@ test('workspace context isolates national, county, subcounty and institution ass
  await assert.rejects(()=>service.report(county.id,outside.id,schoolQuery),e=>e.getStatus()===404);
  await db.roleAssignment.update({where:{id:outside.id},data:{revokedAt:new Date()}});
  await assert.rejects(()=>service.report(scde.id,a.id,{...schoolQuery,domain:'WORKFORCE',metric:'teacher_coverage',dimensions:'{"staffCategory":"ALL","measureUnit":"HEADCOUNT"}'}),e=>e.getStatus()===404);
+ const riskCase=await db.riskCase.findFirstOrThrow({where:{institutionId:school.id,rule:{domain:'WORKFORCE'}}});
+ const riskQ={...sq,domain:'WORKFORCE',periodId:riskCase.periodId};
+ const nationalRisk=await service.caseDetail(national.id,n.id,riskCase.id,{...riskQ,rootId:root.id});
+ assert.equal(nationalRisk.readOnly,true);assert.equal(nationalRisk.actions.length,0);assert.ok(nationalRisk.evidence.length>0);
+ await assert.rejects(()=>service.caseAction(national.id,n.id,riskCase.id,{...riskQ,rootId:root.id,action:'verify',expectedVersion:riskCase.version,rationale:'Synthetic unauthorized change'}),e=>e.getStatus()===404);
+ await assert.rejects(()=>service.caseDetail(scde.id,a.id,riskCase.id,{...riskQ,rootId:sub.id}),e=>e.getStatus()===404);
+ const direct=await db.roleAssignment.findFirstOrThrow({where:{principalId:hoi.id,institutionId:school.id}});
+ const directRisk=await service.caseDetail(hoi.id,direct.id,riskCase.id,{...riskQ,rootId:school.id});
+ assert.equal(directRisk.readOnly,false);assert.equal(directRisk.case.version,riskCase.version);
+ await assert.rejects(()=>service.caseAction(hoi.id,direct.id,riskCase.id,{...riskQ,rootId:school.id,action:'assign',expectedVersion:Math.max(0,riskCase.version-1),rationale:'Synthetic stale change',ownerId:hoi.id,dueAt:new Date(Date.now()+86400000).toISOString()}),e=>e.getStatus()===409);
  const hc=(await service.bootstrap(hoi.id)).contexts.find(x=>x.root.tier==='INSTITUTION');assert.ok(hc);
  assert.equal((await service.report(hoi.id,hc.id,{...q,rootId:hc.root.id})).kind,'INSTITUTION');
 }finally{await db.$disconnect()}});

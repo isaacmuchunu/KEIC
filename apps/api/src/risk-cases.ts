@@ -25,7 +25,7 @@ const terminal=['DISMISSED','CLOSED','RESOLVED'];
 @Injectable()
 export class RiskCaseService{
  constructor(private risk:RiskService){}
- private async find(tx:Prisma.TransactionClient,id:string,q:RiskScope){
+ async find(tx:Prisma.TransactionClient,id:string,q:RiskScope){
   const c=await tx.riskCase.findUnique({where:{id},include:{rule:true}});
   if(!c||c.institutionId!==q.institutionId||c.rule.scopeKey!=='INSTITUTION:'+q.institutionId||c.rule.domain!==q.domain||c.rule.purpose!==q.purpose||!c.rule.code.startsWith('DEMO-RISK-')||!c.periodId)throw new NotFoundException();
   const now=new Date(),period=await tx.academicPeriod.findUnique({where:{id:c.periodId}});
@@ -67,7 +67,7 @@ export class RiskCaseService{
   await tx.auditEvent.create({data:{actor,action:'risk.case.read',target:id,detail:{purpose:q.purpose}}});
   return {case:c,evidence,history,synthetic:true};
  });}
- async mutate(actor:string,id:string,q:Mutation){return this.risk.run(actor,async tx=>{
+ async mutate(actor:string,id:string,q:Mutation,existingTx?:Prisma.TransactionClient){const work=async(tx:Prisma.TransactionClient)=>{
   const permission=q.action==='assign'||q.action==='escalate'?'risk:case:assign':q.action==='verify'||q.action==='dismiss'||q.action==='resolve'||q.action==='close'||q.action==='reopen'?'risk:case:verify':'risk:case:work';
   await this.risk.authorise(tx,actor,q,permission);const c=await this.find(tx,id,q);
   if(c.version!==q.expectedVersion)throw new ConflictException('Stale case version');
@@ -106,7 +106,7 @@ export class RiskCaseService{
   await tx.outboxEvent.create({data:{eventType:'risk.case.changed',aggregateType:'RiskCase',aggregateId:id,aggregateVersion:c.version+1,payload:{caseId:id,action:q.action,synthetic:true}}});
   if(q.action==='assign'||q.action==='escalate')await tx.notificationRecord.create({data:{recipientId:q.ownerId!,eventKey:id+':'+(c.version+1),channel:'IN_APP',templateCode:'RISK_CASE_ASSIGNED',safePayload:{caseId:id},state:'DELIVERED',deliveredAt:new Date()}});
   return {id,state:next,version:c.version+1,synthetic:true};
- });}
+ };return existingTx?work(existingTx):this.risk.run(actor,work);}
 }
 @ApiTags('risk-cases') @ApiBearerAuth() @UseGuards(AuthGuard)
 @Controller('risk/cases')

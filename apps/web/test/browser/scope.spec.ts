@@ -59,6 +59,6 @@ test('freshness denial removes previous data without a fixture fallback',async({
 });
 test('mobile map and register stay within viewport',async({page})=>{
  await page.setViewportSize({width:390,height:844});await mock(page,'subcounty');await page.goto('/test/browser/fixture.html?role=subcounty');
- await expect(page.getByTestId('scope-map')).toBeVisible();await page.getByRole('button',{name:'Open navigation'}).click();await expect(page.getByRole('button',{name:'Sub-county overview',exact:true})).toBeVisible();await page.getByRole('button',{name:'Close menu'}).click();
+ await expect(page.getByTestId('scope-map')).toBeVisible();await page.getByRole('button',{name:'Open navigation'}).click();await expect(page.getByRole('button',{name:'Sub-county overview',exact:true})).toBeVisible();await page.getByRole('button',{name:'Close navigation',exact:true}).click();
  expect(await page.evaluate(()=>document.documentElement.scrollWidth<=innerWidth)).toBeTruthy();
 });

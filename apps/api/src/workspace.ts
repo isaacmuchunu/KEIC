@@ -1,7 +1,7 @@
-import {Controller,Get,Param,Query,Req,UseGuards,Injectable,ForbiddenException,NotFoundException,BadRequestException,ServiceUnavailableException,ParseUUIDPipe,Header} from '@nestjs/common';
+import {Controller,Get,Post,Body,Param,Query,Req,UseGuards,Injectable,ForbiddenException,NotFoundException,BadRequestException,ServiceUnavailableException,ParseUUIDPipe,Header} from '@nestjs/common';
 import {ApiTags,ApiBearerAuth} from '@nestjs/swagger';
 import {Domain,Prisma,Tier} from '@prisma/client';
-import {IsUUID,IsEnum,IsString,Length,IsOptional,IsInt,Min,Max} from 'class-validator';
+import {IsUUID,IsEnum,IsString,Length,IsOptional,IsInt,Min,Max,IsIn,IsISO8601} from 'class-validator';
 import {Type} from 'class-transformer';
 import {AuthGuard,ActorRequest} from './auth';
 import {PrismaService} from './prisma.service';
@@ -9,6 +9,8 @@ import {GeographicIntelligenceService} from './geographic-intelligence';
 import {IntelligenceService} from './intelligence';
 import {metrics,metric} from './domain/analytics';
 import {topology} from './domain/geographic';
+import {riskNext,type RiskAction} from './domain/workflow';
+import {RiskService} from './risk';
 import {freshness} from './domain/cross-domain';
 import {RiskPriorityService} from './risk-priority';
 import {RiskCaseService} from './risk-cases';
@@ -21,6 +23,17 @@ class SectionQuery{
  @IsString() @Length(1,80) purpose:string;
  @Type(()=>Number) @IsInt() @Min(1) @Max(2147483647) publicationVersion:number;
 }
+const caseActions=['acknowledge','review','verify','dismiss','resolve','close','reopen','assign','escalate'] as const;
+type CaseAction=typeof caseActions[number];
+class CaseMutation extends SectionQuery{
+ @IsIn(caseActions) action:CaseAction;
+ @IsInt() @Min(0) @Max(2147483646) expectedVersion:number;
+ @IsString() @Length(5,500) rationale:string;
+ @IsOptional() @IsUUID() ownerId?:string;
+ @IsOptional() @IsISO8601({strict:true}) dueAt?:string;
+ @IsOptional() @IsUUID() evidenceId?:string;
+}
+const casePermission=(action:CaseAction)=>action==='assign'||action==='escalate'?'risk:case:assign':['verify','dismiss','resolve','close','reopen'].includes(action)?'risk:case:verify':'risk:case:work';
 class ReportQuery extends SectionQuery{
  @IsString() @Length(1,80) metric:string;
  @IsOptional() @IsString() @Length(2,2000) dimensions?:string;
@@ -33,7 +46,7 @@ const can=(a:Assignment,domain:Domain,purpose:string,permission:string)=>permiss
 const groupFor=(tier:Tier):Tier=>({NATIONAL:'COUNTY',REGION:'COUNTY',COUNTY:'SUBCOUNTY',SUBCOUNTY:'INSTITUTION',INSTITUTION:'INSTITUTION'} as const)[tier];
 @Injectable()
 export class WorkspaceService{
- constructor(private db:PrismaService,private geo:GeographicIntelligenceService,private intelligence:IntelligenceService,private priority:RiskPriorityService,private cases:RiskCaseService,private interventionGeo:InterventionGeographyService,private interventions:InterventionService){}
+ constructor(private db:PrismaService,private geo:GeographicIntelligenceService,private intelligence:IntelligenceService,private priority:RiskPriorityService,private cases:RiskCaseService,private interventionGeo:InterventionGeographyService,private interventions:InterventionService,private risk:RiskService){}
  private async run<T>(actor:string,fn:(tx:Prisma.TransactionClient)=>Promise<T>){
   if(process.env.NODE_ENV==='production'||process.env.KEIC_DISPOSABLE_DB!=='YES'||process.env.KEIC_SYNTHETIC_IMPORTS!=='true'||process.env.KEIC_SYNTHETIC_PUBLICATION!=='true')throw new ForbiddenException('Synthetic workspace only');
   return this.db.$transaction(async tx=>{await tx.$queryRaw`SELECT set_config('keic.actor_id',${actor},true)`;return fn(tx);},{isolationLevel:'RepeatableRead',timeout:30000});
@@ -81,6 +94,47 @@ export class WorkspaceService{
   if(schools.length!==cm.length||schools.length>5000||await tx.institution.count({where:{id:{in:schools},code:{startsWith:'DEMO-'}}})!==schools.length)throw new ServiceUnavailableException('Institution scope limit');
   return {root,schools};
  }
+ private async scopedRiskCase(tx:Prisma.TransactionClient,actor:string,assignmentId:string,id:string,q:SectionQuery){
+  if(process.env.KEIC_SYNTHETIC_RISK!=='true')throw new ForbiddenException('Synthetic risk only');
+  const a=(await this.assignments(tx,actor,assignmentId))[0];
+  if(!a||!can(a,q.domain,q.purpose,a.institution?'indicator:read':'indicator:geographic:read')||!can(a,q.domain,q.purpose,a.institution?'risk:case:read':'risk:case:geographic:read'))throw new NotFoundException();
+  const {schools}=await this.sectionScope(tx,a,q);
+  const row=await tx.riskCase.findUnique({where:{id},select:{institutionId:true,periodId:true}});
+  if(!row?.institutionId||row.periodId!==q.periodId||!schools.includes(row.institutionId))throw new NotFoundException();
+  const scope={institutionId:row.institutionId,domain:q.domain,purpose:q.purpose};
+  const c=await this.cases.find(tx,id,scope);
+  return {a,c,scope};
+ }
+ async caseDetail(actor:string,assignmentId:string,id:string,q:SectionQuery){return this.run(actor,async tx=>{
+  const {a,c,scope}=await this.scopedRiskCase(tx,actor,assignmentId,id,q);
+  const school=await tx.institution.findUniqueOrThrow({where:{id:scope.institutionId},select:{id:true,name:true,code:true}});
+  const latest=await tx.dataPublication.findFirst({where:{synthetic:true},orderBy:{version:'desc'}});
+  const evidence=await tx.riskEvaluation.findMany({where:{ruleVersion:{ruleId:c.ruleId},indicator:{institutionId:scope.institutionId,periodId:c.periodId!,purpose:q.purpose,dimensionKey:c.dimensionKey,publication:{synthetic:true}},OR:[{caseId:id,result:'BREACH'},{result:'CLEAR',indicator:{publicationId:latest?.id??'UNAVAILABLE'},ruleVersion:{state:'APPROVED'}}]},select:{id:true,result:true,observedValue:true,coverage:true,explanation:true,evaluatedAt:true,ruleVersion:{select:{version:true,operator:true,threshold:true}},indicator:{select:{suppressed:true,publication:{select:{version:true}}}}},orderBy:[{evaluatedAt:'desc'},{id:'asc'}],take:101});
+  const history=await tx.riskCaseTransition.findMany({where:{caseId:id},select:{sequence:true,fromState:true,toState:true,action:true,rationale:true,occurredAt:true},orderBy:{sequence:'desc'},take:101});
+  const direct=Boolean(a.institution),active=!['CLOSED','DISMISSED','RESOLVED'].includes(c.state),now=new Date();
+  const actions=direct?caseActions.filter(action=>{
+   if(!can(a,q.domain,q.purpose,casePermission(action)))return false;
+   if(action==='assign')return active;
+   if(action==='escalate')return active&&!!c.ownerId&&!!c.reviewDueAt&&c.reviewDueAt<=now&&c.escalationLevel<3;
+   try{riskNext(c.state,action as RiskAction);}catch{return false;}
+   return action==='acknowledge'||action==='review'?c.ownerId===actor:!!c.ownerId&&c.ownerId!==actor;
+  }):[];
+  const candidates=actions.some(x=>x==='assign'||x==='escalate')?await tx.roleAssignment.findMany({where:{organisationId:a.organisationId,institutionId:scope.institutionId,jurisdictionId:null,authorityScheme:'DEMO',principal:{active:true},revokedAt:null,validFrom:{lte:now},OR:[{validUntil:null},{validUntil:{gt:now}}],role:{permissions:{some:{permission:{code:'risk:case:work'}}}},entitlements:{some:{domain:q.domain,purpose:q.purpose,sensitivity:'INTERNAL'}}},include,orderBy:{id:'asc'},take:101}):[];
+  if(candidates.length>100)throw new ServiceUnavailableException('Assignee limit');
+  const assignees=[...new Map(candidates.filter(x=>x.role.organisationId===x.organisationId&&!x.receivedDelegations.length&&can(x,q.domain,q.purpose,'risk:case:work')).map(x=>[x.principalId,{id:x.principalId,label:x.role.name+' · '+x.principalId.slice(0,8)}])).values()];
+  await tx.auditEvent.create({data:{actor,action:'workspace.case.read',target:id,detail:{assignmentId,domain:q.domain,purpose:q.purpose,rootId:q.rootId}}});
+  return {case:{id:c.id,institution:school,rule:c.rule.name,state:c.state,severity:c.severity,version:c.version,openedAt:c.openedAt,reviewDueAt:c.reviewDueAt,assigned:!!c.ownerId,escalationLevel:c.escalationLevel},evidence:evidence.slice(0,100),history:history.slice(0,100),truncated:evidence.length>100||history.length>100,actions,assignees,readOnly:!direct,synthetic:true};
+ });}
+ async caseAction(actor:string,assignmentId:string,id:string,q:CaseMutation){return this.risk.run(actor,async tx=>{
+  const {a,c,scope}=await this.scopedRiskCase(tx,actor,assignmentId,id,q);
+  if(!a.institution||!can(a,q.domain,q.purpose,casePermission(q.action)))throw new NotFoundException();
+  if(q.ownerId&&(q.action==='assign'||q.action==='escalate')){
+   const now=new Date();
+   const target=await tx.roleAssignment.findMany({where:{principalId:q.ownerId,principal:{active:true},organisationId:a.organisationId,institutionId:scope.institutionId,jurisdictionId:null,authorityScheme:'DEMO',revokedAt:null,validFrom:{lte:now},OR:[{validUntil:null},{validUntil:{gt:now}}]},include});
+   if(!target.some(x=>x.role.organisationId===x.organisationId&&!x.receivedDelegations.length&&can(x,q.domain,q.purpose,'risk:case:work')))throw new NotFoundException();
+  }
+  return this.cases.mutate(actor,c.id,{...scope,action:q.action,expectedVersion:q.expectedVersion,rationale:q.rationale,ownerId:q.ownerId,dueAt:q.dueAt,evidenceId:q.evidenceId},tx);
+ });}
  async section(actor:string,assignmentId:string,section:string,q:SectionQuery){return this.run(actor,async tx=>{
   const a=(await this.assignments(tx,actor,assignmentId))[0];
   if(!a||!can(a,q.domain,q.purpose,a.institution?'indicator:read':'indicator:geographic:read'))throw new NotFoundException();
@@ -154,5 +208,7 @@ export class WorkspaceController{
  constructor(private service:WorkspaceService){}
  @Get('contexts') @Header('Cache-Control','no-store') bootstrap(@Req() r:ActorRequest){return this.service.bootstrap(r.actor);}
  @Get(':assignmentId/sections/:section') @Header('Cache-Control','no-store') section(@Req() r:ActorRequest,@Param('assignmentId',ParseUUIDPipe) id:string,@Param('section') section:string,@Query() q:SectionQuery){return this.service.section(r.actor,id,section,q);}
+ @Get(':assignmentId/cases/:caseId') @Header('Cache-Control','no-store') caseDetail(@Req() r:ActorRequest,@Param('assignmentId',ParseUUIDPipe) id:string,@Param('caseId',ParseUUIDPipe) caseId:string,@Query() q:SectionQuery){return this.service.caseDetail(r.actor,id,caseId,q);}
+ @Post(':assignmentId/cases/:caseId/actions') @Header('Cache-Control','no-store') caseAction(@Req() r:ActorRequest,@Param('assignmentId',ParseUUIDPipe) id:string,@Param('caseId',ParseUUIDPipe) caseId:string,@Body() q:CaseMutation){return this.service.caseAction(r.actor,id,caseId,q);}
  @Get(':assignmentId/report') @Header('Cache-Control','no-store') report(@Req() r:ActorRequest,@Param('assignmentId',ParseUUIDPipe) id:string,@Query() q:ReportQuery){return this.service.report(r.actor,id,q);}
 }
