@@ -4,13 +4,13 @@ import {fixtureIntervention,fixtureInterventionRegister,fixtureInterventionId,fi
 async function openRegister(page:Page,role:'county'|'hoi'){
  await page.route('**/api/v1/workspace/**/report?*',route=>{const root=new URL(route.request().url()).searchParams.get('rootId')!;return route.fulfill({json:fixtureReport(root,fixtureValues[root])})});
  await page.route('**/api/v1/workspace/**/sections/interventions?*',route=>{const root=new URL(route.request().url()).searchParams.get('rootId')!;return route.fulfill({json:fixtureSection(root,'interventions')})});
- await page.route('**/api/v1/workspace/**/interventions?*',route=>{const u=new URL(route.request().url());expect(u.searchParams.get('rootId')).toBe(role==='county'?'kiambu':'school');return route.fulfill({json:fixtureInterventionRegister(role==='county')})});
+ await page.route('**/api/v1/workspace/*/interventions?*',route=>{const u=new URL(route.request().url());expect(u.searchParams.get('rootId')).toBe(role==='county'?'kiambu':'school');return route.fulfill({json:fixtureInterventionRegister(role==='county')})});
  await page.goto('/test/browser/fixture.html?role='+role);
  await page.getByRole('button',{name:'Interventions',exact:true}).click();
  await expect(page.getByRole('heading',{name:'Intervention register'})).toBeVisible();
 }
 test('county can inspect proposal but cannot draft or approve',async({page})=>{
- await page.route('**/api/v1/workspace/**/interventions/'+fixtureInterventionId+'?*',route=>route.fulfill({json:fixtureIntervention(true)}));
+ await page.route('**/api/v1/workspace/*/interventions/'+fixtureInterventionId+'?*',route=>route.fulfill({json:fixtureIntervention(true)}));
  await openRegister(page,'county');
  await expect(page.getByRole('button',{name:'Prepare proposal'})).toHaveCount(0);
  await page.getByRole('button',{name:'Open '+fixtureTitle}).click();
@@ -19,8 +19,8 @@ test('county can inspect proposal but cannot draft or approve',async({page})=>{
 });
 test('direct institution submits exact proposal revision and authority',async({page})=>{
  let version=6,writes=0;
- await page.route('**/api/v1/workspace/**/interventions/'+fixtureInterventionId+'?*',route=>route.fulfill({json:fixtureIntervention(false,'UNDER_REVIEW',version)}));
- await page.route('**/api/v1/workspace/**/interventions/'+fixtureInterventionId+'/decisions',async route=>{
+ await page.route('**/api/v1/workspace/*/interventions/'+fixtureInterventionId+'?*',route=>route.fulfill({json:fixtureIntervention(false,'UNDER_REVIEW',version)}));
+ await page.route('**/api/v1/workspace/*/interventions/'+fixtureInterventionId+'/decisions',async route=>{
   const body=route.request().postDataJSON();expect(body.expectedVersion).toBe(6);expect(body.proposalId).toBe(fixtureProposalId);expect(body.authorityId).toBe(fixtureAuthorityId);expect(body.rootId).toBe('school');expect(body.decision).toBe('APPROVE');writes++;version=7;
   await route.fulfill({json:{id:fixtureInterventionId,state:'UNDER_REVIEW',version,synthetic:true}});
  });
@@ -33,8 +33,8 @@ test('direct institution submits exact proposal revision and authority',async({p
  await expect(page.getByText('Decision recorded by the server.')).toBeVisible();await expect(page.getByText(/Version 7/)).toBeVisible();expect(writes).toBe(1);
 });
 test('draft editor binds evidence and milestones, saves only after confirmation',async({page})=>{
- await page.route('**/api/v1/workspace/**/interventions/recommendations/'+fixtureCase+'?*',route=>route.fulfill({json:fixtureRecommendation}));
- await page.route('**/api/v1/workspace/**/interventions/'+fixtureInterventionId+'?*',route=>route.fulfill({json:fixtureIntervention(false)}));
+ await page.route('**/api/v1/workspace/*/interventions/recommendations/'+fixtureCase+'?*',route=>route.fulfill({json:fixtureRecommendation}));
+ await page.route('**/api/v1/workspace/*/interventions/'+fixtureInterventionId+'?*',route=>route.fulfill({json:fixtureIntervention(false)}));
  let writes=0;
  await page.route('**/api/v1/workspace/hoi/interventions',async route=>{const b=route.request().postDataJSON();expect(b.caseId).toBe(fixtureCase);expect(b.evidenceEvaluationId).toBe(fixtureEvaluation);expect(b.targetDirection).toBe('HIGHER');expect(b.estimatedCost).toBe('800');expect(b.milestones.length).toBe(1);writes++;await route.fulfill({json:{id:fixtureInterventionId,state:'DRAFT',version:0,synthetic:true}})});
  await openRegister(page,'hoi');await page.getByLabel('Verified risk case',{exact:true}).selectOption(fixtureCase);await page.getByRole('button',{name:'Prepare proposal'}).click();

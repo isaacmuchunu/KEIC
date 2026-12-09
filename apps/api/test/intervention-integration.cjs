@@ -16,7 +16,7 @@ test('E11 evidence-bound proposal, revision, distinct approvals and monetary aut
  const r=await db.roleAssignment.findFirstOrThrow({where:{principalId:reviewer.id,institutionId:school.id}});
  const finance=await db.principal.create({data:{issuer:'https://keic.invalid/test',subject:'demo-e11-finance'}});
  const f=await db.roleAssignment.create({data:{principalId:finance.id,organisationId:r.organisationId,roleId:r.roleId,institutionId:school.id,authorityScheme:'DEMO',validFrom:new Date('2026-01-01'),grantedBy:'fixture',entitlements:{create:{domain:'WORKFORCE',purpose:'DEMO',sensitivity:'INTERNAL'}}}});
- for(const code of ['intervention:draft','intervention:review','intervention:approve','intervention:read','intervention:assign','intervention:work','intervention:verify']){
+ for(const code of ['indicator:read','intervention:draft','intervention:review','intervention:approve','intervention:read','intervention:assign','intervention:work','intervention:verify']){
  const p=await db.permission.upsert({where:{code},create:{code,description:code},update:{}});
  for(const roleId of [a.roleId,r.roleId])await db.rolePermission.upsert({where:{roleId_permissionId:{roleId,permissionId:p.id}},create:{roleId,permissionId:p.id},update:{}});
  }

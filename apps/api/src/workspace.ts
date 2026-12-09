@@ -15,6 +15,8 @@ import {freshness} from './domain/cross-domain';
 import {RiskPriorityService} from './risk-priority';
 import {RiskCaseService} from './risk-cases';
 import {InterventionGeographyService} from './intervention-geography';
+import {InterventionExecutionService,Assign,TaskAction,Evidence,Versioned} from './intervention-execution';
+import {executionRead,executionAssignees} from './workspace-execution';
 import {InterventionService,Create,Revise,Mutation,Decide} from './interventions';
 import {interventionRegister,interventionDetail,scopedIntervention,requireDirect,verifiedCase,type InterventionScope} from './workspace-intervention';
 class SectionQuery{
@@ -24,6 +26,10 @@ class SectionQuery{
  @IsString() @Length(1,80) purpose:string;
  @Type(()=>Number) @IsInt() @Min(1) @Max(2147483647) publicationVersion:number;
 }
+class ExecutionAssign extends IntersectionType(SectionQuery,Assign){}
+class ExecutionTask extends IntersectionType(SectionQuery,TaskAction){}
+class ExecutionEvidence extends IntersectionType(SectionQuery,Evidence){}
+class ExecutionComplete extends IntersectionType(SectionQuery,Versioned){}
 class InterventionCreate extends IntersectionType(SectionQuery,Create){}
 class InterventionRevise extends IntersectionType(SectionQuery,Revise){}
 class InterventionMutation extends IntersectionType(SectionQuery,Mutation){}
@@ -147,6 +153,33 @@ export class WorkspaceService{
   const {schools}=await this.sectionScope(tx,a,q);
   return {actor,assignmentId,schools,periodId:q.periodId,domain:q.domain,purpose:q.purpose,directInstitutionId:a.institutionId,can:permission=>can(a,q.domain,q.purpose,permission)};
  }
+ async executionDetail(actor:string,assignmentId:string,id:string,q:SectionQuery){return this.run(actor,async tx=>{
+  const s=await this.interventionScope(tx,actor,assignmentId,q),result=await executionRead(tx,s,id,this.interventions);
+  await tx.auditEvent.create({data:{actor,action:'workspace.execution.read',target:id,detail:{assignmentId,rootId:q.rootId}}});return result;
+ });}
+ private async executionScope(tx:Prisma.TransactionClient,actor:string,assignmentId:string,id:string,q:SectionQuery&{institutionId:string},permission:string){
+  const s=await this.interventionScope(tx,actor,assignmentId,q);requireDirect(s,q.institutionId,permission);
+  const {institutionId}=await scopedIntervention(tx,s,id,this.interventions);if(institutionId!==q.institutionId)throw new NotFoundException();
+  return s;
+ }
+ async executionAssign(actor:string,assignmentId:string,id:string,q:ExecutionAssign){return this.risk.run(actor,async tx=>{
+  const s=await this.executionScope(tx,actor,assignmentId,id,q,'intervention:assign');
+  const allowed=new Set((await executionAssignees(tx,s,q.institutionId)).map(a=>a.id));
+  if(q.assignments.some(a=>!allowed.has(a.assigneeId)))throw new NotFoundException();
+  return new InterventionExecutionService(this.risk,this.interventions).assign(actor,id,q,tx);
+ });}
+ async executionTask(actor:string,assignmentId:string,id:string,taskId:string,q:ExecutionTask){return this.risk.run(actor,async tx=>{
+  await this.executionScope(tx,actor,assignmentId,id,q,'intervention:work');
+  return new InterventionExecutionService(this.risk,this.interventions).task(actor,id,taskId,q,tx);
+ });}
+ async executionEvidence(actor:string,assignmentId:string,id:string,taskId:string,q:ExecutionEvidence){return this.risk.run(actor,async tx=>{
+  await this.executionScope(tx,actor,assignmentId,id,q,'intervention:work');
+  return new InterventionExecutionService(this.risk,this.interventions).evidence(actor,id,taskId,q,tx);
+ });}
+ async executionComplete(actor:string,assignmentId:string,id:string,q:ExecutionComplete){return this.risk.run(actor,async tx=>{
+  await this.executionScope(tx,actor,assignmentId,id,q,'intervention:assign');
+  return new InterventionExecutionService(this.risk,this.interventions).complete(actor,id,q,tx);
+ });}
  async interventionList(actor:string,assignmentId:string,q:SectionQuery){return this.run(actor,async tx=>{
   const s=await this.interventionScope(tx,actor,assignmentId,q),result=await interventionRegister(tx,s,this.interventions);
   await tx.auditEvent.create({data:{actor,action:'workspace.intervention.list',target:q.rootId,detail:{assignmentId,count:result.items.length}}});return result;
@@ -263,5 +296,10 @@ export class WorkspaceController{
  @Post(':assignmentId/interventions/:interventionId/revise') @Header('Cache-Control','no-store') interventionRevise(@Req() r:ActorRequest,@Param('assignmentId',ParseUUIDPipe) id:string,@Param('interventionId',ParseUUIDPipe) iid:string,@Body() q:InterventionRevise){return this.service.interventionRevise(r.actor,id,iid,q);}
  @Post(':assignmentId/interventions/:interventionId/actions') @Header('Cache-Control','no-store') interventionAction(@Req() r:ActorRequest,@Param('assignmentId',ParseUUIDPipe) id:string,@Param('interventionId',ParseUUIDPipe) iid:string,@Body() q:InterventionMutation){return this.service.interventionAction(r.actor,id,iid,q);}
  @Post(':assignmentId/interventions/:interventionId/decisions') @Header('Cache-Control','no-store') interventionDecide(@Req() r:ActorRequest,@Param('assignmentId',ParseUUIDPipe) id:string,@Param('interventionId',ParseUUIDPipe) iid:string,@Body() q:InterventionDecide){return this.service.interventionDecide(r.actor,id,iid,q);}
+ @Get(':assignmentId/interventions/:interventionId/execution') @Header('Cache-Control','no-store') executionDetail(@Req() r:ActorRequest,@Param('assignmentId',ParseUUIDPipe) id:string,@Param('interventionId',ParseUUIDPipe) iid:string,@Query() q:SectionQuery){return this.service.executionDetail(r.actor,id,iid,q);}
+ @Post(':assignmentId/interventions/:interventionId/assign') @Header('Cache-Control','no-store') executionAssign(@Req() r:ActorRequest,@Param('assignmentId',ParseUUIDPipe) id:string,@Param('interventionId',ParseUUIDPipe) iid:string,@Body() q:ExecutionAssign){return this.service.executionAssign(r.actor,id,iid,q);}
+ @Post(':assignmentId/interventions/:interventionId/tasks/:taskId/actions') @Header('Cache-Control','no-store') executionTask(@Req() r:ActorRequest,@Param('assignmentId',ParseUUIDPipe) id:string,@Param('interventionId',ParseUUIDPipe) iid:string,@Param('taskId',ParseUUIDPipe) tid:string,@Body() q:ExecutionTask){return this.service.executionTask(r.actor,id,iid,tid,q);}
+ @Post(':assignmentId/interventions/:interventionId/tasks/:taskId/evidence') @Header('Cache-Control','no-store') executionEvidence(@Req() r:ActorRequest,@Param('assignmentId',ParseUUIDPipe) id:string,@Param('interventionId',ParseUUIDPipe) iid:string,@Param('taskId',ParseUUIDPipe) tid:string,@Body() q:ExecutionEvidence){return this.service.executionEvidence(r.actor,id,iid,tid,q);}
+ @Post(':assignmentId/interventions/:interventionId/complete') @Header('Cache-Control','no-store') executionComplete(@Req() r:ActorRequest,@Param('assignmentId',ParseUUIDPipe) id:string,@Param('interventionId',ParseUUIDPipe) iid:string,@Body() q:ExecutionComplete){return this.service.executionComplete(r.actor,id,iid,q);}
  @Get(':assignmentId/report') @Header('Cache-Control','no-store') report(@Req() r:ActorRequest,@Param('assignmentId',ParseUUIDPipe) id:string,@Query() q:ReportQuery){return this.service.report(r.actor,id,q);}
 }

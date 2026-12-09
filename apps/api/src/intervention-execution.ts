@@ -7,7 +7,7 @@ import {AuthGuard,ActorRequest} from './auth';
 import {RiskService,RiskScope} from './risk';
 import {InterventionService} from './interventions';
 import {approvalStages} from './domain/intervention';
-class Versioned extends RiskScope{
+export class Versioned extends RiskScope{
  @IsInt() @Min(0) @Max(2147483646) expectedVersion:number;
  @IsString() @Length(5,500) rationale:string;
 }
@@ -15,14 +15,14 @@ class Assignment{
  @IsInt() @Min(1) @Max(20) milestoneKey:number;
  @IsUUID() assigneeId:string;
 }
-class Assign extends Versioned{
+export class Assign extends Versioned{
  @IsArray() @ArrayMinSize(1) @ArrayMaxSize(20) @ValidateNested({each:true}) @Type(()=>Assignment) assignments:Assignment[];
 }
-class TaskAction extends Versioned{
+export class TaskAction extends Versioned{
  @IsInt() @Min(0) @Max(2147483646) taskVersion:number;
  @IsIn(['start','complete']) action:'start'|'complete';
 }
-class Evidence extends Versioned{
+export class Evidence extends Versioned{
  @IsInt() @Min(0) @Max(2147483646) taskVersion:number;
  @IsString() @Matches(/^DEMO-EVIDENCE:[A-Za-z0-9_-]{3,100}$/) artifactRef:string;
  @IsString() @Matches(/^[a-f0-9]{64}$/) artifactHash:string;
@@ -31,7 +31,7 @@ class Evidence extends Versioned{
 @Injectable()
 export class InterventionExecutionService{
  constructor(private risk:RiskService,private interventions:InterventionService){}
- async assign(actor:string,id:string,q:Assign){return this.risk.run(actor,async tx=>{
+ async assign(actor:string,id:string,q:Assign,existingTx?:Prisma.TransactionClient){const work=async(tx:Prisma.TransactionClient)=>{
   await this.risk.authorise(tx,actor,q,'intervention:assign');const {i,c,p}=await this.interventions.scoped(tx,id,q);
   if(i.version!==q.expectedVersion||i.state!=='APPROVED'||c.state!=='VERIFIED'||!i.deadline||i.deadline<=new Date())throw new ConflictException('Current approved intervention required');
   if(p.estimatedCost===null||approvalStages(p.estimatedCost).some(stage=>!p.decisions.some(d=>d.stage===stage&&d.decision==='APPROVE')))throw new ConflictException('Incomplete stage approval');
@@ -45,8 +45,8 @@ export class InterventionExecutionService{
    await tx.notificationRecord.create({data:{recipientId:a.assigneeId,eventKey:'intervention:'+task.id,channel:'IN_APP',templateCode:'INTERVENTION_TASK_ASSIGNED',safePayload:{interventionId:id,taskId:task.id},state:'DELIVERED',deliveredAt:new Date()}});
   }
   return this.interventions.transition(tx,id,i.version,i.state,'ASSIGNED','ASSIGNED',actor,q.rationale);
- });}
- async task(actor:string,id:string,taskId:string,q:TaskAction){return this.risk.run(actor,async tx=>{
+ };return existingTx?work(existingTx):this.risk.run(actor,work);}
+ async task(actor:string,id:string,taskId:string,q:TaskAction,existingTx?:Prisma.TransactionClient){const work=async(tx:Prisma.TransactionClient)=>{
   await this.risk.authorise(tx,actor,q,'intervention:work');const {i,c,p}=await this.interventions.scoped(tx,id,q);
   const t=await tx.interventionTask.findUnique({where:{id:taskId}});
   if(!t||t.interventionId!==id||t.proposalId!==p.id)throw new NotFoundException();
@@ -60,8 +60,8 @@ export class InterventionExecutionService{
   const result=await this.interventions.transition(tx,id,i.version,i.state,'IN_PROGRESS','TASK_'+q.action.toUpperCase(),actor,q.rationale);
   await tx.auditEvent.create({data:{actor,action:'intervention.task.'+q.action,target:taskId,detail:{interventionId:id,version:t.version+1}}});
   return {...result,taskId,taskState:state,taskVersion:t.version+1};
- });}
- async evidence(actor:string,id:string,taskId:string,q:Evidence){return this.risk.run(actor,async tx=>{
+ };return existingTx?work(existingTx):this.risk.run(actor,work);}
+ async evidence(actor:string,id:string,taskId:string,q:Evidence,existingTx?:Prisma.TransactionClient){const work=async(tx:Prisma.TransactionClient)=>{
   await this.risk.authorise(tx,actor,q,'intervention:work');const {i,c,p}=await this.interventions.scoped(tx,id,q);
   const t=await tx.interventionTask.findUnique({where:{id:taskId}});
   if(!t||t.interventionId!==id||t.proposalId!==p.id)throw new NotFoundException();
@@ -74,15 +74,15 @@ export class InterventionExecutionService{
   const changed=await tx.interventionTask.updateMany({where:{id:taskId,version:t.version},data:{version:{increment:1}}});if(changed.count!==1)throw new ConflictException('Concurrent task mutation');
   const result=await this.interventions.transition(tx,id,i.version,i.state,i.state,'EVIDENCE_RECORDED',actor,q.rationale);
   return {...result,evidenceId:e.id,taskVersion:t.version+1,artifactVerification:'DECLARED_HASH_NOT_BYTE_VERIFIED'};
- });}
- async complete(actor:string,id:string,q:Versioned){return this.risk.run(actor,async tx=>{
+ };return existingTx?work(existingTx):this.risk.run(actor,work);}
+ async complete(actor:string,id:string,q:Versioned,existingTx?:Prisma.TransactionClient){const work=async(tx:Prisma.TransactionClient)=>{
   await this.risk.authorise(tx,actor,q,'intervention:assign');const {i,c,p}=await this.interventions.scoped(tx,id,q);
   if(i.version!==q.expectedVersion||i.state!=='IN_PROGRESS'||c.state!=='VERIFIED')throw new ConflictException('Active intervention required');
   const tasks=await tx.interventionTask.findMany({where:{interventionId:id,proposalId:p.id},include:{evidence:true}});
   const plan=p.actionPlan as {milestones:{key:number}[]};
   if(tasks.length!==plan.milestones.length||tasks.some(t=>t.state!=='COMPLETED'||!t.evidence.some(e=>e.attempt===t.attempt))||plan.milestones.some(m=>!tasks.some(t=>t.milestoneKey===m.key)))throw new ConflictException('Every approved milestone must be completed with evidence');
   return this.interventions.transition(tx,id,i.version,i.state,'AWAITING_VERIFICATION','IMPLEMENTATION_COMPLETED',actor,q.rationale);
- });}
+ };return existingTx?work(existingTx):this.risk.run(actor,work);}
  async read(actor:string,id:string,q:RiskScope){return this.risk.run(actor,async tx=>{
   await this.risk.authorise(tx,actor,q,'intervention:read');await this.interventions.scoped(tx,id,q);
   const tasks=await tx.interventionTask.findMany({where:{interventionId:id},include:{evidence:{where:{sensitivity:'INTERNAL'},orderBy:{submittedAt:'asc'}}},orderBy:{milestoneKey:'asc'},take:100});
