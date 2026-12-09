@@ -1,3 +1,5 @@
+import {ResearchWorkspace} from './features/research/ResearchWorkspace';
+import {SeismographWorkspace} from './features/seismograph/SeismographWorkspace';
 import {SchoolGenomeWorkspace} from './features/genome/SchoolGenomeWorkspace';
 import {InclusionWorkspace} from './features/inclusion/InclusionWorkspace';
 import {PathwayWorkspace} from './features/pathways/PathwayWorkspace';
@@ -20,12 +22,12 @@ import {ResourceState} from './components/ResourceState';
 import {useScopedResource} from './hooks/useScopedResource';
 import {workspaceRepository} from './lib/api/workspace';
 import type {Context,Grant,Query,Priority,Interventions,Freshness,SectionName} from './types';
-export type Section=SectionName|'genome'|'inclusion'|'pathways'|'advanced'|'data'|'rules'|'inbox'|'administration'|'activity'|'qa'|'reports'|'forecast'|'scenarios'|'models';
-export const sectionNames:Record<Section,string>={genome:'SchoolGenome',inclusion:'Inclusive education',pathways:'CBE pathways',advanced:'Advanced intelligence',priority:'Early warnings',interventions:'Interventions',freshness:'Data freshness',data:'Data governance',rules:'Risk rules',inbox:'Notifications',administration:'Administration',activity:'My activity',qa:'Quality assurance',reports:'Reports',forecast:'Forecasting',scenarios:'Scenario planning',models:'Model governance'};
+export type Section=SectionName|'seismograph'|'research'|'genome'|'inclusion'|'pathways'|'advanced'|'data'|'rules'|'inbox'|'administration'|'activity'|'qa'|'reports'|'forecast'|'scenarios'|'models';
+export const sectionNames:Record<Section,string>={seismograph:'Knowledge Seismograph',research:'Research assistant',genome:'SchoolGenome',inclusion:'Inclusive education',pathways:'CBE pathways',advanced:'Advanced intelligence',priority:'Early warnings',interventions:'Interventions',freshness:'Data freshness',data:'Data governance',rules:'Risk rules',inbox:'Notifications',administration:'Administration',activity:'My activity',qa:'Quality assurance',reports:'Reports',forecast:'Forecasting',scenarios:'Scenario planning',models:'Model governance'};
 export function allowedSections(context:Context,grant:Grant|undefined){
  if(!grant)return [];
  const direct=context.root.tier==='INSTITUTION';
- return (['genome','inclusion','pathways','advanced','priority','interventions','freshness','data',...(direct?['rules','inbox']:[]),'administration','activity','reports','forecast','scenarios','models',...(context.organisation==='DEMO-MOE'?['qa']:[])] as Section[]).filter(s=>s==='genome'?grant.permissions.includes(direct?'indicator:read':'indicator:geographic:read'):s==='inclusion'?grant.domain!=='LEARNING'&&grant.permissions.includes(direct?'indicator:read':'indicator:geographic:read'):s==='pathways'?grant.domain==='LEARNERS'&&grant.permissions.includes(direct?'indicator:read':'indicator:geographic:read'):s==='advanced'?grant.permissions.includes(direct?'indicator:read':'indicator:geographic:read'):s==='models'?grant.permissions.includes('model:read')&&grant.permissions.includes('forecast:read')&&grant.permissions.includes(direct?'indicator:read':'indicator:geographic:read'):s==='scenarios'?grant.permissions.includes('scenario:read')&&grant.permissions.includes(direct?'indicator:read':'indicator:geographic:read')&&(direct||grant.permissions.includes('scenario:institution:read')):s==='activity'||(s==='administration'?['registry:read','academic:read','source:read','admin:registry','admin:assign','admin:source'].some(p=>grant.permissions.includes(p)):grant.permissions.includes(
+ return (['seismograph','research','genome','inclusion','pathways','advanced','priority','interventions','freshness','data',...(direct?['rules','inbox']:[]),'administration','activity','reports','forecast','scenarios','models',...(context.organisation==='DEMO-MOE'?['qa']:[])] as Section[]).filter(s=>s==='seismograph'?grant.domain==='LEARNING'&&grant.permissions.includes(direct?'indicator:read':'indicator:geographic:read'):s==='research'||s==='genome'?grant.permissions.includes(direct?'indicator:read':'indicator:geographic:read'):s==='inclusion'?grant.domain!=='LEARNING'&&grant.permissions.includes(direct?'indicator:read':'indicator:geographic:read'):s==='pathways'?grant.domain==='LEARNERS'&&grant.permissions.includes(direct?'indicator:read':'indicator:geographic:read'):s==='advanced'?grant.permissions.includes(direct?'indicator:read':'indicator:geographic:read'):s==='models'?grant.permissions.includes('model:read')&&grant.permissions.includes('forecast:read')&&grant.permissions.includes(direct?'indicator:read':'indicator:geographic:read'):s==='scenarios'?grant.permissions.includes('scenario:read')&&grant.permissions.includes(direct?'indicator:read':'indicator:geographic:read')&&(direct||grant.permissions.includes('scenario:institution:read')):s==='activity'||(s==='administration'?['registry:read','academic:read','source:read','admin:registry','admin:assign','admin:source'].some(p=>grant.permissions.includes(p)):grant.permissions.includes(
   s==='priority'?(direct?'risk:case:read':'risk:case:geographic:read'):
   s==='interventions'?(direct?'intervention:read':'intervention:geographic:read'):s==='forecast'?'forecast:read':s==='reports'?'report:read':s==='qa'?'qa:read':s==='data'?'import:read':s==='rules'?'risk:rule:read':s==='inbox'?'risk:case:read':'source:read')));
 }
@@ -33,7 +35,7 @@ export function SectionView({section,context,grant,q,token,periods,onLogout}:{se
  const query={rootId:q.rootId,periodId:q.periodId,publicationVersion:q.publicationVersion,domain:q.domain,purpose:q.purpose};
  const key=JSON.stringify([context.id,section,query,token]);
  const allowed=allowedSections(context,grant).includes(section);
- const ready=allowed&&!['genome','inclusion','pathways','advanced','data','rules','inbox','administration','activity','qa','reports','forecast','scenarios','models'].includes(section)&&!!q.periodId&&!!q.publicationVersion;
+ const ready=allowed&&!['seismograph','research','genome','inclusion','pathways','advanced','data','rules','inbox','administration','activity','qa','reports','forecast','scenarios','models'].includes(section)&&!!q.periodId&&!!q.publicationVersion;
  const resource=useScopedResource(key,ready,async signal=>{
   const r=await workspaceRepository(token).section(context.id,section as SectionName,query,signal);
   if(r.section!==section||r.root.id!==q.rootId||r.synthetic!==true)throw Error('Unexpected workspace response');
@@ -42,6 +44,8 @@ export function SectionView({section,context,grant,q,token,periods,onLogout}:{se
  if(!allowed)return <div className="panel empty">This assignment has no access to this workspace.</div>;
  const scope={rootId:q.rootId,periodId:q.periodId,domain:q.domain,purpose:q.purpose};
  if(section==='administration'||section==='activity'){const Component=section==='administration'?AdministrationView:ActivityView;return <Component key={key} assignmentId={context.id} q={{...scope,rootId:context.root.id}} token={token} onLogout={onLogout}/>;}
+ if(section==='seismograph')return <SeismographWorkspace key={key} assignmentId={context.id} q={q} token={token} periods={periods} onLogout={onLogout}/>;
+ if(section==='research')return <ResearchWorkspace key={key} assignmentId={context.id} q={q} token={token} periods={periods} onLogout={onLogout}/>;
  if(section==='genome')return <SchoolGenomeWorkspace key={key} context={context} q={q} token={token} onLogout={onLogout}/>;
  if(section==='inclusion')return <InclusionWorkspace key={JSON.stringify([context.id,scope,q.publicationVersion,token])} assignmentId={context.id} q={q} token={token} canPlan={grant.permissions.includes('scenario:optimise')&&(context.root.tier==='INSTITUTION'||grant.permissions.includes('scenario:institution:read'))} onLogout={onLogout}/>;
  if(section==='pathways')return <PathwayWorkspace key={JSON.stringify([context.id,scope,q.publicationVersion,token])} assignmentId={context.id} q={q} token={token} periods={periods} onLogout={onLogout}/>;

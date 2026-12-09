@@ -1,3 +1,6 @@
+import {readSeismograph} from './workspace-seismograph';
+import {researchIntent,researchBrief} from './domain/research-assistant';
+import {profileFor} from './domain/advanced-profile';
 import {readGenome,genomeDirectory} from './workspace-schoolgenome';
 import {genomeDomains} from './domain/schoolgenome';
 import {readInclusion} from './workspace-inclusion';
@@ -53,6 +56,15 @@ class DataQuery{
  @IsString() @Length(1,80) purpose:string;
 }
 class SectionQuery extends DataQuery{ @Type(()=>Number) @IsInt() @Min(1) @Max(2147483647) publicationVersion:number; }
+class SeismographQuery extends SectionQuery{
+ @IsString() @Length(1,80) assessmentCode:string;
+ @IsString() @Length(1,80) instrumentVersion:string;
+ @IsString() @Length(1,80) gradeCode:string;
+ @IsString() @Length(1,80) learningAreaCode:string;
+ @IsOptional() @Type(()=>Number) @IsInt() @Min(1) @Max(100) threshold?:number;
+ @IsOptional() @IsUUID() previousPeriodId?:string;
+ @IsOptional() @Type(()=>Number) @IsInt() @Min(1) @Max(2147483647) graphVersion?:number;
+}
 class GenomeQuery extends SectionQuery{
  @IsOptional() @IsUUID() schoolId?:string;
  @IsOptional() @Type(()=>Number) @IsInt() @Min(1) @Max(6) history?:number;
@@ -75,6 +87,9 @@ class AdvancedProfileQuery extends SectionQuery{
  @IsString() @Length(1,80) profile:string;
  @IsOptional() @IsString() @Length(2,2000) dimensions?:string;
  @IsOptional() @IsUUID() previousPeriodId?:string;
+}
+class ResearchQuery extends AdvancedProfileQuery{
+ @IsString() @Length(3,300) question:string;
 }
 class QaCreateQuery extends IntersectionType(DataQuery,QaCreate){}
 class QaMutationQuery extends IntersectionType(DataQuery,QaMutation){}
@@ -255,6 +270,26 @@ export class WorkspaceService{
  async qaDetail(actor:string,assignmentId:string,id:string,q:DataQuery){return this.run(actor,async tx=>qaDetail(tx,await this.qaScope(tx,actor,assignmentId,q),id));}
  async qaCreate(actor:string,assignmentId:string,q:QaCreateQuery){return this.dataWrite(actor,async tx=>qaCreate(tx,await this.qaScope(tx,actor,assignmentId,q),q));}
  async qaMutate(actor:string,assignmentId:string,id:string,q:QaMutationQuery){return this.dataWrite(actor,async tx=>qaMutate(tx,await this.qaScope(tx,actor,assignmentId,q),id,q));}
+ async seismograph(actor:string,assignmentId:string,q:SeismographQuery){return this.run(actor,async tx=>{
+  const a=(await this.assignments(tx,actor,assignmentId))[0];
+  if(!a||q.domain!=='LEARNING'||!can(a,q.domain,q.purpose,a.institution?'indicator:read':'indicator:geographic:read'))throw new NotFoundException();
+  const scope=await this.sectionScope(tx,a,q),prior=q.previousPeriodId?await this.sectionScope(tx,a,{...q,periodId:q.previousPeriodId}):null;
+  const result=await readSeismograph(tx,q,scope.schools,prior?.schools);
+  await tx.auditEvent.create({data:{actor,action:'workspace.seismograph.read',target:q.rootId,detail:{assignmentId,domain:q.domain,purpose:q.purpose,periodId:q.periodId,publicationVersion:q.publicationVersion,lineageDigest:result.lineageDigest}}});return result;
+ });}
+ async research(actor:string,assignmentId:string,q:ResearchQuery){return this.run(actor,async tx=>{
+  const a=(await this.assignments(tx,actor,assignmentId))[0];
+  if(!a||!can(a,q.domain,q.purpose,a.institution?'indicator:read':'indicator:geographic:read')||profileFor(q.profile)?.domain!==q.domain)throw new NotFoundException();
+  const scope=await this.sectionScope(tx,a,q),pub=await tx.dataPublication.findUnique({where:{version:q.publicationVersion}});
+  if(!pub?.synthetic)throw new NotFoundException();
+  const base={rootId:q.rootId,periodId:q.periodId,publicationVersion:q.publicationVersion,domain:q.domain,profile:q.profile,synthetic:true,engine:'DETERMINISTIC_GROUNDED_V1'};
+  const intent=researchIntent(q.question);
+  if(!intent){await tx.auditEvent.create({data:{actor,action:'workspace.research.abstained',target:q.rootId,detail:{assignmentId,domain:q.domain,purpose:q.purpose,periodId:q.periodId}}});return {...base,status:'UNSUPPORTED_QUESTION',intent:null,claims:[],evidence:[],limitations:['Use a supported question and explicit cohort. No free-form or external model execution.'],answerDigest:null};}
+  const prior=q.previousPeriodId?await this.sectionScope(tx,a,{...q,periodId:q.previousPeriodId}):null;
+  const profile=await readAdvancedProfile(tx,q,scope.schools,prior?.schools);
+  const result=researchBrief(intent,profile);
+  await tx.auditEvent.create({data:{actor,action:'workspace.research.read',target:q.rootId,detail:{assignmentId,domain:q.domain,purpose:q.purpose,periodId:q.periodId,publicationVersion:q.publicationVersion,intent,answerDigest:result.answerDigest}}});return {...base,...result};
+ });}
  async genome(actor:string,assignmentId:string,q:GenomeQuery){return this.run(actor,async tx=>{
   const a=(await this.assignments(tx,actor,assignmentId))[0],permission=a?.institution?'indicator:read':'indicator:geographic:read';
   if(!a||!can(a,q.domain,q.purpose,permission))throw new NotFoundException();
@@ -678,6 +713,8 @@ export class WorkspaceController{
  @Post(':assignmentId/rules/:ruleId/decisions') @Header('Cache-Control','no-store') ruleDecision(@Req() r:ActorRequest,@Param('assignmentId',ParseUUIDPipe) id:string,@Param('ruleId',ParseUUIDPipe) rid:string,@Body() q:RuleDecision){return this.service.ruleDecision(r.actor,id,rid,q);}
  @Get(':assignmentId/inbox') @Header('Cache-Control','no-store') inbox(@Req() r:ActorRequest,@Param('assignmentId',ParseUUIDPipe) id:string,@Query() q:DataQuery){return this.service.inbox(r.actor,id,q);}
  @Post(':assignmentId/inbox/:notificationId/read') @Header('Cache-Control','no-store') inboxRead(@Req() r:ActorRequest,@Param('assignmentId',ParseUUIDPipe) id:string,@Param('notificationId',ParseUUIDPipe) nid:string,@Body() q:DataQuery){return this.service.inboxRead(r.actor,id,nid,q);}
+ @Get(':assignmentId/seismograph') @Header('Cache-Control','no-store') seismograph(@Req() r:ActorRequest,@Param('assignmentId',ParseUUIDPipe) id:string,@Query() q:SeismographQuery){return this.service.seismograph(r.actor,id,q);}
+ @Post(':assignmentId/research') @Header('Cache-Control','no-store') research(@Req() r:ActorRequest,@Param('assignmentId',ParseUUIDPipe) id:string,@Body() q:ResearchQuery){return this.service.research(r.actor,id,q);}
  @Get(':assignmentId/genome') @Header('Cache-Control','no-store') genome(@Req() r:ActorRequest,@Param('assignmentId',ParseUUIDPipe) id:string,@Query() q:GenomeQuery){return this.service.genome(r.actor,id,q);}
  @Get(':assignmentId/inclusion') @Header('Cache-Control','no-store') inclusion(@Req() r:ActorRequest,@Param('assignmentId',ParseUUIDPipe) id:string,@Query() q:InclusionQuery){return this.service.inclusion(r.actor,id,q);}
  @Get(':assignmentId/pathways') @Header('Cache-Control','no-store') pathway(@Req() r:ActorRequest,@Param('assignmentId',ParseUUIDPipe) id:string,@Query() q:PathwayQuery){return this.service.pathway(r.actor,id,q);}
