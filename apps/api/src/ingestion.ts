@@ -7,6 +7,7 @@ import {createHash} from 'node:crypto';
 import {PrismaService} from './prisma.service';
 import {ActorRequest,AccessService,AuthGuard} from './auth';
 import {contractErrors} from './domain/source-contract';
+import type {UploadProvenance} from './spreadsheet-intake';
 import {parseBatchCsv} from './domain/csv';
 import {Kind,kindDomain,validatePayload,canonical,dimensions} from './domain/import-validation';
 function contractAllows(schema:unknown,kind:Kind):boolean {if(!schema||typeof schema!=='object'||Array.isArray(schema))return false;const kinds=(schema as {kinds?:unknown}).kinds;return Array.isArray(kinds)&&kinds.every(k=>typeof k==='string'&&Object.hasOwn(kindDomain,k))&&kinds.includes(kind);}
@@ -49,10 +50,16 @@ export class IngestionService {
  for(const row of records){const p=row.payload as unknown as ImportRow;if(!scope.institutionIds.includes(p.institutionId))throw new NotFoundException();}
  return batch;
  }
- async create(actor:string,d:CreateBatch,existingTx?:Prisma.TransactionClient){
+ async create(actor:string,d:CreateBatch,existingTx?:Prisma.TransactionClient,upload?:UploadProvenance,selectedAssignmentId?:string){
  const client=existingTx??this.db;
  const source=await client.dataSource.findUnique({where:{id:d.sourceId}});
  if(!source||!source.enabled||!source.domains.includes(d.domain)||!source.allowedPurposes.includes(d.purpose))throw new ForbiddenException();
+ // Governed source submissions must use the selected workspace assignment, never a union of roles.
+ if(source.intakeChannel!=='LEGACY_SYNTHETIC'){
+  if(!existingTx||!selectedAssignmentId)throw new ForbiddenException('Use the authorised workspace submission route');
+  const now=new Date(),a=await client.roleAssignment.findFirst({where:{id:selectedAssignmentId,principalId:actor,principal:{active:true},revokedAt:null,validFrom:{lte:now},OR:[{validUntil:null},{validUntil:{gt:now}}],role:{permissions:{some:{permission:{code:'import:create'}}}},entitlements:{some:{domain:d.domain,purpose:d.purpose,sensitivity:source.sensitivity}}},include:{organisation:true,role:true,receivedDelegations:true}});
+  if(!a||a.role.organisationId!==a.organisationId||a.authorityScheme!=='DEMO'||a.receivedDelegations.length||a.organisation.code!==source.submitterOrgCode||source.intakeChannel==='HOI'&&(!a.institutionId||a.jurisdictionId||d.rows.some(r=>r.institutionId!==a.institutionId))||source.intakeChannel==='AGENCY'&&(!a.jurisdictionId||a.institutionId)||!['HOI','AGENCY'].includes(source.intakeChannel))throw new ForbiddenException('Source submission authority required');
+ }
  // Prototype only: synthetic sources explicitly marked by code.
  if(process.env.KEIC_SYNTHETIC_IMPORTS!=='true'||process.env.NODE_ENV==='production'||!source.code.startsWith('DEMO-'))throw new ForbiddenException('Only synthetic sources enabled');
  const scope=await this.access.resolve(actor,d.domain,'import:create',d.purpose,source.sensitivity,client);
@@ -68,10 +75,10 @@ export class IngestionService {
  const work=async(tx:Prisma.TransactionClient)=>{
  await tx.$queryRaw`SELECT set_config('keic.actor_id',${actor},true)`;
  const existing=await tx.importBatch.findUnique({where:{sourceId_idempotencyKey:{sourceId:d.sourceId,idempotencyKey:d.idempotencyKey}}});
- if(existing){if(existing.artifactHash!==artifactHash||existing.submittedBy!==actor||existing.domain!==d.domain||existing.purpose!==d.purpose||existing.contractId!==d.contractId)throw new ConflictException('Idempotency key conflict');return {id:existing.id,state:existing.state,replayed:true};}
- const batch=await tx.importBatch.create({data:{sourceId:d.sourceId,contractId:d.contractId,idempotencyKey:d.idempotencyKey,artifactHash,artifactRef:'inline-json:'+artifactHash,synthetic:true,submittedBy:actor,domain:d.domain,purpose:d.purpose}});
+ if(existing){if(existing.artifactHash!==artifactHash||existing.submittedBy!==actor||existing.domain!==d.domain||existing.purpose!==d.purpose||existing.contractId!==d.contractId||existing.uploadHash!==(upload?.sha256??null)||existing.uploadFormat!==(upload?.format??null)||existing.uploadTemplate!==(upload?.template??null)||existing.parserVersion!==(upload?.parserVersion??null))throw new ConflictException('Idempotency key conflict');return {id:existing.id,state:existing.state,replayed:true};}
+ const batch=await tx.importBatch.create({data:{sourceId:d.sourceId,contractId:d.contractId,idempotencyKey:d.idempotencyKey,artifactHash,artifactRef:'inline-json:'+artifactHash,...(upload?{uploadHash:upload.sha256,uploadFormat:upload.format,uploadTemplate:upload.template,parserVersion:upload.parserVersion}:{}),synthetic:true,submittedBy:actor,domain:d.domain,purpose:d.purpose}});
  await tx.rawImportRecord.createMany({data:d.rows.map((row,i)=>({batchId:batch.id,rowNumber:i+1,payload:JSON.parse(canonical(row)) as Prisma.InputJsonValue,payloadHash:hash(row)}))});
- await tx.auditEvent.create({data:{actor,action:'import.received',target:batch.id,detail:{count:d.rows.length,domain:d.domain,purpose:d.purpose}}});
+ await tx.auditEvent.create({data:{actor,action:'import.received',target:batch.id,detail:{count:d.rows.length,domain:d.domain,purpose:d.purpose,...(upload?{uploadHash:upload.sha256,uploadFormat:upload.format,uploadTemplate:upload.template,parserVersion:upload.parserVersion}:{}),...(selectedAssignmentId?{assignmentId:selectedAssignmentId}:{})}}});
  return {id:batch.id,state:batch.state,replayed:false};
  };return existingTx?work(existingTx):await this.db.$transaction(work);
  }catch(e){if(e instanceof Prisma.PrismaClientKnownRequestError&&e.code==='P2002')throw new ConflictException('Concurrent import; retry with same key');throw e;}

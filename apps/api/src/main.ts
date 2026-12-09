@@ -1,5 +1,6 @@
 import 'reflect-metadata';
 import 'dotenv/config';
+import type {NestExpressApplication} from '@nestjs/platform-express';
 import { NestFactory } from '@nestjs/core';
 import { ValidationPipe } from '@nestjs/common';
 import { DocumentBuilder, SwaggerModule } from '@nestjs/swagger';
@@ -7,7 +8,8 @@ import { AppModule } from './app.module';
 import {SecurityAuditFilter} from './security-audit';
 import {PrismaService} from './prisma.service';
 async function bootstrap() {
-  const app = await NestFactory.create(AppModule);
+  const app = await NestFactory.create<NestExpressApplication>(AppModule);
+  app.useBodyParser('json',{limit:'400kb'});
   app.useGlobalFilters(new SecurityAuditFilter(app.get(PrismaService)));
   app.setGlobalPrefix('api/v1');
   app.enableCors({origin: process.env.CORS_ORIGIN || 'http://localhost:5173'});

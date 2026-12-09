@@ -16,7 +16,7 @@ const {PrismaClient}=require('@prisma/client');
  const sql=run(['migrate','diff','--from-empty','--to-schema-datamodel','prisma/schema.prisma','--script']);
  const dir=path.join('prisma','migrations','20261208000000_initial');
  mkdirSync(dir,{recursive:true});
- const all=sql+'\n'+['foundation','intelligence','decision-support','runtime-security','publication','qa','reporting','scenario','model-governance'].map(n=>readFileSync('prisma/constraints/'+n+'.sql','utf8')).join('\n');
+ const all=sql+'\n'+['foundation','intelligence','decision-support','runtime-security','publication','qa','reporting','scenario','model-governance','intake'].map(n=>readFileSync('prisma/constraints/'+n+'.sql','utf8')).join('\n');
  writeFileSync(path.join(dir,'migration.sql'),all,{flag:'wx'});
  writeFileSync('prisma/migrations/migration_lock.toml','provider = "postgresql"\n');
  run(['migrate','deploy']);

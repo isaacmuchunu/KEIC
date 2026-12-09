@@ -434,6 +434,9 @@ model DataSource {
   allowedPurposes String[]
   domains Domain[]
   usageTerms String
+  intakeChannel String @default("LEGACY_SYNTHETIC")
+  submitterOrgCode String?
+  identifierScheme String?
   refreshHours Int?
   enabled Boolean @default(false)
   contracts SourceContract[]
@@ -463,6 +466,10 @@ model ImportBatch {
   idempotencyKey String
   artifactHash String
   artifactRef String
+  uploadHash String?
+  uploadFormat String?
+  uploadTemplate String?
+  parserVersion String?
   synthetic Boolean @default(true)
   state BatchState @default(RECEIVED)
   submittedBy String

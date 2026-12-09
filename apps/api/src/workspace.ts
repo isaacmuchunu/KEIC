@@ -7,8 +7,9 @@ import {AuthGuard,ActorRequest} from './auth';
 import {IngestionService,CsvBatch} from './ingestion';
 import {PublicationService,CorrectionDto} from './publication';
 import {AccessService} from './auth';
+import {SpreadsheetBatch,parseSpreadsheet,resolveSpreadsheetRows} from './spreadsheet-intake';
 import {parseBatchCsv} from './domain/csv';
-import {dataRegister,batchDetail,scopedBatch,correctionOriginal,rowsAllowed,sourceFilter,type DataScope} from './workspace-data';
+import {dataRegister,batchDetail,scopedBatch,correctionOriginal,rowsAllowed,sourceFilter,sourceSubmitAllowed,type DataScope} from './workspace-data';
 import {PrismaService} from './prisma.service';
 import {GeographicIntelligenceService} from './geographic-intelligence';
 import {IntelligenceService} from './intelligence';
@@ -47,6 +48,7 @@ class SectionQuery extends DataQuery{ @Type(()=>Number) @IsInt() @Min(1) @Max(21
 class QaCreateQuery extends IntersectionType(DataQuery,QaCreate){}
 class QaMutationQuery extends IntersectionType(DataQuery,QaMutation){}
 class DataCsv extends IntersectionType(DataQuery,CsvBatch){}
+class DataFile extends IntersectionType(DataQuery,SpreadsheetBatch){}
 class DataCorrection extends IntersectionType(DataQuery,CorrectionDto){}
 class DataAction extends DataQuery{ @IsIn(['validate','approve','reject','publish']) action:'validate'|'approve'|'reject'|'publish'; @IsOptional() @IsString() @Length(1,500) reason?:string; }
 class RuleDraft extends IntersectionType(DataQuery,Draft){}
@@ -199,7 +201,7 @@ export class WorkspaceService{
   const a=(await this.assignments(tx,actor,assignmentId))[0];
   if(!a||!can(a,q.domain,q.purpose,'import:read'))throw new NotFoundException();
   const {schools}=await this.sectionScope(tx,a,q);
-  return {actor,assignmentId,schools,periodId:q.periodId,domain:q.domain,purpose:q.purpose,can:p=>can(a,q.domain,q.purpose,p)};
+  return {actor,assignmentId,organisationCode:a.organisation.code,direct:!!a.institution,schools,periodId:q.periodId,domain:q.domain,purpose:q.purpose,can:p=>can(a,q.domain,q.purpose,p)};
  }
  private async dataWrite<T>(actor:string,fn:(tx:Prisma.TransactionClient)=>Promise<T>){
   if(process.env.NODE_ENV==='production'||process.env.KEIC_DISPOSABLE_DB!=='YES'||process.env.KEIC_SYNTHETIC_IMPORTS!=='true'||process.env.KEIC_SYNTHETIC_PUBLICATION!=='true')throw new ForbiddenException('Synthetic data only');
@@ -269,10 +271,21 @@ export class WorkspaceService{
   await tx.auditEvent.create({data:{actor,action:'workspace.data.read',target:id,detail:{assignmentId}}});return result;
  });}
  async dataCreate(actor:string,assignmentId:string,q:DataCsv){return this.dataWrite(actor,async tx=>{
-  const s=await this.dataScope(tx,actor,assignmentId,q);if(!s.can('import:create')||!await tx.dataSource.findFirst({where:{id:q.sourceId,enabled:true,...sourceFilter(s)}}))throw new NotFoundException();
+  const s=await this.dataScope(tx,actor,assignmentId,q),source=await tx.dataSource.findFirst({where:{id:q.sourceId,enabled:true,...sourceFilter(s)}});if(!source||!sourceSubmitAllowed(s,source)||source.identifierScheme)throw new NotFoundException();
   let rows;try{rows=parseBatchCsv(q.csv);}catch{throw new BadRequestException('Invalid CSV envelope');}if(!rowsAllowed(s,rows))throw new NotFoundException();
-  return new IngestionService(this.db,new AccessService(this.db)).create(actor,{sourceId:q.sourceId,contractId:q.contractId,domain:q.domain,purpose:q.purpose,idempotencyKey:q.idempotencyKey,rows},tx);
+  return new IngestionService(this.db,new AccessService(this.db)).create(actor,{sourceId:q.sourceId,contractId:q.contractId,domain:q.domain,purpose:q.purpose,idempotencyKey:q.idempotencyKey,rows},tx,undefined,assignmentId);
  });}
+ async dataFile(actor:string,assignmentId:string,q:DataFile){
+  // Check authority before sending bytes to the private parser, then recheck in the write transaction.
+  const authorize=async(tx:Prisma.TransactionClient)=>{const s=await this.dataScope(tx,actor,assignmentId,q),source=await tx.dataSource.findFirst({where:{id:q.sourceId,enabled:true,...sourceFilter(s)}});if(!source||!sourceSubmitAllowed(s,source))throw new NotFoundException();return {s,source};};
+  await this.run(actor,authorize);
+  const parsed=await parseSpreadsheet(q);
+  return this.dataWrite(actor,async tx=>{
+   const {s,source}=await authorize(tx),rows=await resolveSpreadsheetRows(tx,s,parsed,source.identifierScheme);
+   if(!rowsAllowed(s,rows))throw new NotFoundException();
+   return new IngestionService(this.db,new AccessService(this.db)).create(actor,{sourceId:q.sourceId,contractId:q.contractId,domain:q.domain,purpose:q.purpose,idempotencyKey:q.idempotencyKey,rows},tx,parsed.provenance,assignmentId);
+  });
+ }
  async dataAction(actor:string,assignmentId:string,id:string,q:DataAction){return this.dataWrite(actor,async tx=>{
   const s=await this.dataScope(tx,actor,assignmentId,q),b=await scopedBatch(tx,s,id);
   if(!s.can(q.action==='validate'?'import:validate':q.action==='publish'?'import:publish':'import:approve'))throw new NotFoundException();
@@ -546,6 +559,7 @@ export class WorkspaceController{
  @Post(':assignmentId/interventions/:interventionId/outcomes') @Header('Cache-Control','no-store') outcomeVerify(@Req() r:ActorRequest,@Param('assignmentId',ParseUUIDPipe) id:string,@Param('interventionId',ParseUUIDPipe) iid:string,@Body() q:OutcomeVerify){return this.service.outcomeVerify(r.actor,id,iid,q);}
  @Post(':assignmentId/interventions/:interventionId/outcome-actions') @Header('Cache-Control','no-store') outcomeCorrect(@Req() r:ActorRequest,@Param('assignmentId',ParseUUIDPipe) id:string,@Param('interventionId',ParseUUIDPipe) iid:string,@Body() q:OutcomeCorrect){return this.service.outcomeCorrect(r.actor,id,iid,q);}
  @Get(':assignmentId/data') @Header('Cache-Control','no-store') dataRegister(@Req() r:ActorRequest,@Param('assignmentId',ParseUUIDPipe) id:string,@Query() q:DataQuery){return this.service.dataRegister(r.actor,id,q);}
+ @Post(':assignmentId/data/file') @Header('Cache-Control','no-store') dataFile(@Req() r:ActorRequest,@Param('assignmentId',ParseUUIDPipe) id:string,@Body() q:DataFile){return this.service.dataFile(r.actor,id,q);}
  @Post(':assignmentId/data') @Header('Cache-Control','no-store') dataCreate(@Req() r:ActorRequest,@Param('assignmentId',ParseUUIDPipe) id:string,@Body() q:DataCsv){return this.service.dataCreate(r.actor,id,q);}
  @Get(':assignmentId/data/:batchId') @Header('Cache-Control','no-store') dataDetail(@Req() r:ActorRequest,@Param('assignmentId',ParseUUIDPipe) id:string,@Param('batchId',ParseUUIDPipe) bid:string,@Query() q:DataQuery){return this.service.dataDetail(r.actor,id,bid,q);}
  @Post(':assignmentId/data/:batchId/actions') @Header('Cache-Control','no-store') dataAction(@Req() r:ActorRequest,@Param('assignmentId',ParseUUIDPipe) id:string,@Param('batchId',ParseUUIDPipe) bid:string,@Body() q:DataAction){return this.service.dataAction(r.actor,id,bid,q);}
