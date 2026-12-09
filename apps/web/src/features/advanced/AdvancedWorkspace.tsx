@@ -17,7 +17,7 @@ const shown=(m:Measure)=>m.value===null?'—':fmt(m.value)+(m.unit==='percent'?'
 function ProfileField({name,value,onChange,optional}:{name:string;value:string;onChange:(v:string)=>void;optional:boolean}){
  const label=fieldLabels[name]+(optional?' (optional)':'');
  const opts=name==='gradeCode'||name==='originGradeCode'?gradeOptions.map(g=>({value:g.code,label:g.name})):name==='destinationLevel'?educationLevels.map(l=>({value:l,label:levelLabels[l]})):name==='measureUnit'?['HEADCOUNT','FTE'].map(x=>({value:x,label:x})):null;
- return <label className="field">{label}{opts?<select value={value} required={!optional} onChange={e=>onChange(e.target.value)}><option value="">Select</option>{opts.map(o=><option key={o.value} value={o.value}>{o.label}</option>)}</select>:<input value={value} required={!optional} maxLength={100} onChange={e=>onChange(e.target.value)} placeholder={optional?'Whole category if blank':'Use published source code'}/>}</label>;
+ return <label className="field">{label}{opts?<select aria-label={label} value={value} required={!optional} onChange={e=>onChange(e.target.value)}><option value="">Select</option>{opts.map(o=><option key={o.value} value={o.value}>{o.label}</option>)}</select>:<input aria-label={label} value={value} required={!optional} maxLength={100} onChange={e=>onChange(e.target.value)} placeholder={optional?'Whole category if blank':'Use published source code'}/>}</label>;
 }
 function ProfileResults({result}:{result:Result}){
  const [selected,S]=useState(result.metrics[0]?.key??'');
