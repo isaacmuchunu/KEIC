@@ -53,7 +53,7 @@ services:
       retries: 15
   db-init:
     build: ./apps/api
-    command: ["sh", "-c", "pnpm db:verify && pnpm db:seed"]
+    command: ["sh", "-c", "node scripts/verify-db.cjs && node scripts/seed.cjs"]
     environment: *api-env
     networks: [data]
     depends_on:

@@ -1,4 +1,5 @@
 import {Prisma,Domain} from '@prisma/client';
+import {educationLevels,gradeMatchesLevel,regularGrades,sneStages} from './education-levels';
 import {Kind} from './import-validation';
 type Decimal=Prisma.Decimal;
 const D=(v:Prisma.Decimal.Value)=>new Prisma.Decimal(v);
@@ -31,6 +32,9 @@ export function validateFilters(m:MetricSpec,filters:Filters){
  for(const [k,v] of Object.entries(filters))if(!m.dimensions.includes(k)||typeof v!=='string'||!v.trim()||v.length>100)throw Error('INVALID_DIMENSION');
  for(const k of m.requiredDimensions??[])if(!filters[k])throw Error('REQUIRED_DIMENSION:'+k);
  if(m.kind==='WORKFORCE'&&!['HEADCOUNT','FTE'].includes(filters.measureUnit))throw Error('INVALID_MEASURE_UNIT');
+ if(m.kind==='ENROLMENT'){
+  if(filters.level&&!educationLevels.some(l=>l===filters.level)||filters.gradeCode&&!(filters.level?gradeMatchesLevel(filters.level,filters.gradeCode):[...regularGrades,...sneStages].includes(filters.gradeCode))||filters.sexCode&&!['M','F','UNKNOWN'].includes(filters.sexCode))throw Error('INVALID_ENROLMENT_DIMENSION');
+ }
  // Unspecified learning area means whole-category deployment ONLY, never sum overlapping subject allocations.
 }
 const matched=(m:MetricSpec,f:AnalyticalFact,filters:Filters)=>f.kind===m.kind&&Object.entries(filters).every(([k,v])=>String(f.payload[k]??'')===v)&&(m.kind!=='WORKFORCE'||filters.learningAreaCode!==undefined||f.payload.learningAreaCode==null);
