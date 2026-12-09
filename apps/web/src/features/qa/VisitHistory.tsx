@@ -1,0 +1,6 @@
+import {Panel} from '../../components/Panel';
+import {dateTime,human} from '../../lib/format';
+import type {VisitDetail} from './types';
+export function VisitHistory({data}:{data:VisitDetail}){
+ return <Panel title="Inspection and corrective-action history" description="Prior attempts and decisions remain immutable."><div className="divide-y divide-keic-border">{[...data.events].reverse().map(e=><article className="p-4" key={e.sequence}><div className="flex flex-wrap justify-between gap-2"><strong>{human(e.action)} · Attempt {e.attempt}</strong><small>{dateTime(e.createdAt)} EAT</small></div><p className="text-xs text-keic-muted">{human(e.fromState)} → {human(e.toState)} · Version {e.sequence}</p>{e.rationale&&<p className="mt-2 whitespace-pre-wrap break-words text-sm">{e.rationale}</p>}{e.detail?.items?.map((i,n)=><div key={n} className="mt-3 rounded-keic border border-keic-border p-3 text-sm"><strong>{data.findings.find(f=>f.id===i.findingId)?.title??'Finding'}</strong>{'action' in i?<><p>{i.action}</p><small>Due {dateTime(i.dueAt)} EAT</small></>:<><p>{i.description}</p>{i.evidenceRef&&<p className="break-all text-xs">{i.evidenceRef} · {i.evidenceHash}</p>}</>}</div>)}</article>)}</div>{!data.events.length&&<p className="p-4 text-sm text-keic-muted">No workflow decisions yet.</p>}</Panel>;
+}

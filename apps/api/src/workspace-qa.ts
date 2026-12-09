@@ -1,6 +1,6 @@
 import {Prisma,Domain,QaVisitState} from '@prisma/client';
 import {BadRequestException,ConflictException,NotFoundException,ForbiddenException} from '@nestjs/common';
-import {ArrayMaxSize,ArrayMinSize,IsArray,IsIn,IsInt,IsISO8601,IsOptional,IsString,IsUUID,Length,Matches,Max,Min,ValidateNested} from 'class-validator';
+import {ArrayMaxSize,ArrayMinSize,IsArray,IsBoolean,IsIn,IsInt,IsISO8601,IsOptional,IsString,IsUUID,Length,Matches,Max,Min,ValidateNested} from 'class-validator';
 import {Type} from 'class-transformer';
 import {qaActions,qaPermission,qaTransitions,exactFindings,type QaAction} from './domain/qa';
 export class FindingInput{
@@ -32,6 +32,7 @@ export class QaMutation{
  @IsIn(qaActions) action:QaAction;
  @IsInt() @Min(0) @Max(2147483646) expectedVersion:number;
  @IsString() @Length(5,500) rationale:string;
+ @IsOptional() @IsBoolean() evidenceReviewed?:boolean;
  @IsOptional() @IsArray() @ArrayMinSize(1) @ArrayMaxSize(20) @ValidateNested({each:true}) @Type(()=>PlanItem) plan?:PlanItem[];
  @IsOptional() @IsArray() @ArrayMinSize(1) @ArrayMaxSize(20) @ValidateNested({each:true}) @Type(()=>CompletionItem) completion?:CompletionItem[];
 }
@@ -52,8 +53,8 @@ function actions(s:QaScope,v:Visit){
   if(!s.can(qaPermission[a])||qaTransitions[a][0]!==v.state)return false;
   if(a==='submit')return !s.direct&&v.inspectorId===s.actor;
   if(a==='submit_plan'||a==='record_completion')return s.direct;
-  if(a==='issue')return !s.direct&&v.inspectorId!==s.actor;
-  if(a==='accept_plan')return !s.direct&&v.inspectorId!==s.actor&&!v.events.some(e=>e.action==='submit_plan'&&e.actorId===s.actor);
+  if(a==='issue')return s.can('qa:evidence')&&!s.direct&&v.inspectorId!==s.actor;
+  if(a==='accept_plan')return s.can('qa:evidence')&&!s.direct&&v.inspectorId!==s.actor&&!v.events.some(e=>e.action==='submit_plan'&&e.actorId===s.actor);
   if(!s.can('qa:evidence'))return false;
   return !s.direct&&!participants.has(s.actor);
  });
@@ -85,9 +86,9 @@ export async function qaMutate(tx:Prisma.TransactionClient,s:QaScope,id:string,q
  if(v.version!==q.expectedVersion)throw new ConflictException('Stale visit version');
  if(!actions(s,v).includes(q.action))throw new ForbiddenException('Action not authorised');
  if(v.version>=100||v.attempt>=10&&q.action==='return_for_work')throw new ConflictException('Workflow limit; controlled review required');
- if(q.rationale.trim().length<5||Boolean(q.plan)!==(q.action==='submit_plan')||Boolean(q.completion)!==(q.action==='record_completion'))throw new BadRequestException('Invalid action payload');
+ if(q.action==='verify'&&q.evidenceReviewed!==true||q.action!=='verify'&&q.evidenceReviewed!==undefined||q.rationale.trim().length<5||Boolean(q.plan)!==(q.action==='submit_plan')||Boolean(q.completion)!==(q.action==='record_completion'))throw new BadRequestException('Invalid action payload');
  const ids=v.findings.map(f=>f.id),now=new Date();
- let detail:Prisma.InputJsonValue={};
+ let detail:Prisma.InputJsonValue=q.action==='verify'?{evidenceReviewed:true,artifactVerification:'DECLARED_HASH_NOT_BYTE_VERIFIED'}:{};
  if(q.plan){
   if(!exactFindings(ids,q.plan.map(i=>i.findingId))||q.plan.some(i=>i.action.trim().length<10||!Number.isFinite(Date.parse(i.dueAt))||Date.parse(i.dueAt)<=+now||Date.parse(i.dueAt)>+now+366*86400000))throw new BadRequestException('Plan must cover every finding with a future deadline');
   detail={items:q.plan.map(i=>({findingId:i.findingId,action:i.action.trim(),dueAt:new Date(i.dueAt).toISOString()}))};
