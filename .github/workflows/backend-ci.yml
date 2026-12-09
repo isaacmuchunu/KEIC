@@ -34,6 +34,7 @@ jobs:
       KEIC_SYNTHETIC_QA: 'true'
       KEIC_SYNTHETIC_REPORTS: 'true'
       KEIC_SYNTHETIC_FORECAST: 'true'
+      KEIC_SYNTHETIC_SCENARIOS: 'true'
     steps:
       - uses: actions/checkout@v4
       - uses: pnpm/action-setup@v4

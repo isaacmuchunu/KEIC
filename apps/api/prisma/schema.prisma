@@ -1174,3 +1174,49 @@ model ReportDocumentEvent {
  createdAt DateTime @default(now())
  @@unique([documentId,sequence])
 }
+
+enum ScenarioState {
+ DRAFT
+ SUBMITTED
+ APPROVED
+ REJECTED
+}
+model ScenarioRun {
+ id String @id @default(uuid())
+ organisationId String
+ rootId String
+ periodId String
+ domain Domain
+ purpose String
+ publicationVersion Int
+ metric String
+ dimensions String
+ mode String
+ title String
+ authorId String
+ requestId String
+ inputDigest String
+ baseline Json
+ baselineDigest String
+ assumptions Json
+ result Json
+ resultDigest String
+ state ScenarioState @default(DRAFT)
+ version Int @default(0)
+ createdAt DateTime @default(now())
+ events ScenarioEvent[]
+ @@unique([authorId,requestId])
+ @@index([organisationId,rootId,periodId,domain,purpose])
+}
+model ScenarioEvent {
+ id String @id @default(uuid())
+ runId String
+ run ScenarioRun @relation(fields:[runId],references:[id],onDelete:Restrict)
+ sequence Int
+ actorId String
+ assignmentId String
+ action String
+ rationale String
+ createdAt DateTime @default(now())
+ @@unique([runId,sequence])
+}

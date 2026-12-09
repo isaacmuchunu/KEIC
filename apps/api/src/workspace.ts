@@ -17,6 +17,8 @@ import {topology} from './domain/geographic';
 import {riskNext,type RiskAction} from './domain/workflow';
 import {RiskService,Draft,Revision,Decision} from './risk';
 import {QaCreate,QaMutation,qaList,qaDetail,qaCreate,qaMutate,type QaScope} from './workspace-qa';
+import {ScenarioMode,ScenarioCreate,ScenarioDecision,scenarioList,scenarioDetail,scenarioCreate,scenarioDecide,type ScenarioScope} from './workspace-scenarios';
+import {loadScenarioBaseline,digest,type BaselineQuery} from './workspace-scenario-baseline';
 import {ForecastOptions,forecastRead} from './workspace-forecast';
 import {reportDigest,type ReportPayload} from './domain/report-document';
 import {ReportCreate,ReportMutation,ReportDownload,reportRegister,reportDetail,reportCreate,reportMutate,reportDownload,type ReportingScope} from './workspace-reporting';
@@ -74,6 +76,9 @@ class ReportQuery extends SectionQuery{
  @IsString() @Length(1,80) metric:string;
  @IsOptional() @IsString() @Length(2,2000) dimensions?:string;
 }
+class ScenarioBaselineRequest extends IntersectionType(ReportQuery,ScenarioMode){}
+class ScenarioCreateRequest extends IntersectionType(ReportQuery,ScenarioCreate){}
+class ScenarioDecisionRequest extends IntersectionType(DataQuery,ScenarioDecision){}
 class ForecastRequest extends IntersectionType(ReportQuery,ForecastOptions){}
 class SavedReportCreate extends IntersectionType(ReportQuery,ReportCreate){}
 class SavedReportMutation extends IntersectionType(DataQuery,ReportMutation){}
@@ -103,7 +108,7 @@ export class WorkspaceService{
   const contexts=assignments.flatMap(a=>{
    const root=rootOf(a)!;
    const read=a.institution?'indicator:read':'indicator:geographic:read';
-   const grants=a.entitlements.filter(e=>e.sensitivity==='INTERNAL'&&[read,'import:read',...(process.env.KEIC_SYNTHETIC_QA==='true'&&a.organisation.code==='DEMO-MOE'?['qa:read']:[]),...(a.institution?['risk:rule:read','risk:case:read','intervention:read']:[]),...(process.env.KEIC_SYNTHETIC_REPORTS==='true'?['report:read']:[]),...(process.env.KEIC_SYNTHETIC_FORECAST==='true'?['forecast:read']:[]),...adminPermissions].some(p=>can(a,e.domain,e.purpose,p))).map(e=>({domain:e.domain,purpose:e.purpose,permissions:permissions(a).filter(p=>!['report:read','report:draft','report:approve','report:publish'].includes(p)||process.env.KEIC_SYNTHETIC_REPORTS==='true').filter(p=>!p.startsWith('forecast:')||process.env.KEIC_SYNTHETIC_FORECAST==='true').filter(p=>!p.startsWith('qa:')||process.env.KEIC_SYNTHETIC_QA==='true'&&a.organisation.code==='DEMO-MOE')}));
+   const grants=a.entitlements.filter(e=>e.sensitivity==='INTERNAL'&&[read,'import:read',...(process.env.KEIC_SYNTHETIC_QA==='true'&&a.organisation.code==='DEMO-MOE'?['qa:read']:[]),...(a.institution?['risk:rule:read','risk:case:read','intervention:read']:[]),...(process.env.KEIC_SYNTHETIC_REPORTS==='true'?['report:read']:[]),...(process.env.KEIC_SYNTHETIC_FORECAST==='true'?['forecast:read']:[]),...(process.env.KEIC_SYNTHETIC_SCENARIOS==='true'?['scenario:read']:[]),...adminPermissions].some(p=>can(a,e.domain,e.purpose,p))).map(e=>({domain:e.domain,purpose:e.purpose,permissions:permissions(a).filter(p=>!['report:read','report:draft','report:approve','report:publish'].includes(p)||process.env.KEIC_SYNTHETIC_REPORTS==='true').filter(p=>!p.startsWith('scenario:')||process.env.KEIC_SYNTHETIC_SCENARIOS==='true').filter(p=>!p.startsWith('forecast:')||process.env.KEIC_SYNTHETIC_FORECAST==='true').filter(p=>!p.startsWith('qa:')||process.env.KEIC_SYNTHETIC_QA==='true'&&a.organisation.code==='DEMO-MOE')}));
    return grants.length?[{id:a.id,role:a.role.code,roleName:a.role.name,organisation:a.organisation.code,organisationName:a.organisation.name,root,grants,validUntil:a.validUntil}]:[];
   });
   const periods=contexts.length?await tx.academicPeriod.findMany({where:{code:{startsWith:'DEMO-'},startsAt:{lte:new Date()}},select:{id:true,code:true,year:true,term:true,startsAt:true,endsAt:true},orderBy:[{startsAt:'desc'},{id:'asc'}],take:100}):[];
@@ -378,6 +383,24 @@ export class WorkspaceService{
   await tx.auditEvent.create({data:{actor,action:'workspace.section.read',target:root.id,detail:{assignmentId,section,domain:q.domain,purpose:q.purpose}}});
   return {section,root:{id:root.id,code:root.code,name:root.name,tier:root.tier},result,synthetic:true};
  });}
+ private async scenarioScope(tx:Prisma.TransactionClient,actor:string,assignmentId:string,q:DataQuery){
+  if(process.env.KEIC_SYNTHETIC_SCENARIOS!=='true')throw new ForbiddenException('Synthetic scenarios disabled');
+  const a=(await this.assignments(tx,actor,assignmentId))[0];
+  if(!a||!can(a,q.domain,q.purpose,'scenario:read')||!can(a,q.domain,q.purpose,a.institution?'indicator:read':'indicator:geographic:read')||!a.institution&&!can(a,q.domain,q.purpose,'scenario:institution:read'))throw new NotFoundException();
+  const {schools}=await this.sectionScope(tx,a,q);
+  const s:ScenarioScope={actor,assignmentId,organisationId:a.organisationId,rootId:q.rootId,periodId:q.periodId,domain:q.domain,purpose:q.purpose,can:p=>can(a,q.domain,q.purpose,p)};
+  const load=(v:BaselineQuery)=>{if(v.rootId!==s.rootId||v.periodId!==s.periodId||v.domain!==s.domain||v.purpose!==s.purpose)throw new NotFoundException();return loadScenarioBaseline(tx,v,schools);};
+  return {s,load};
+ }
+ async scenarioBaseline(actor:string,assignmentId:string,q:ScenarioBaselineRequest){return this.run(actor,async tx=>{
+  const {load}=await this.scenarioScope(tx,actor,assignmentId,q),baseline=await load(q);
+  await tx.auditEvent.create({data:{actor,action:'workspace.scenario.baseline',target:q.rootId,detail:{assignmentId,domain:q.domain,purpose:q.purpose,publicationVersion:q.publicationVersion,baselineDigest:digest(baseline)}}});
+  return {baseline,baselineDigest:digest(baseline),synthetic:true};
+ });}
+ async scenarioList(actor:string,assignmentId:string,q:DataQuery){return this.run(actor,async tx=>{const {s}=await this.scenarioScope(tx,actor,assignmentId,q);return scenarioList(tx,s);});}
+ async scenarioDetail(actor:string,assignmentId:string,id:string,q:DataQuery){return this.run(actor,async tx=>{const {s,load}=await this.scenarioScope(tx,actor,assignmentId,q);return scenarioDetail(tx,s,id,load);});}
+ async scenarioCreate(actor:string,assignmentId:string,q:ScenarioCreateRequest){return this.dataWrite(actor,async tx=>{const {s,load}=await this.scenarioScope(tx,actor,assignmentId,q);return scenarioCreate(tx,s,q,load);});}
+ async scenarioDecide(actor:string,assignmentId:string,id:string,q:ScenarioDecisionRequest){return this.dataWrite(actor,async tx=>{const {s,load}=await this.scenarioScope(tx,actor,assignmentId,q);return scenarioDecide(tx,s,id,q,load);});}
  async forecast(actor:string,assignmentId:string,q:ForecastRequest){return this.run(actor,async tx=>{
   if(process.env.KEIC_SYNTHETIC_FORECAST!=='true')throw new ForbiddenException('Synthetic forecasts disabled');
   const a=(await this.assignments(tx,actor,assignmentId))[0];
@@ -503,6 +526,11 @@ export class WorkspaceController{
  @Get(':assignmentId/qa/:visitId') @Header('Cache-Control','no-store') qaDetail(@Req() r:ActorRequest,@Param('assignmentId',ParseUUIDPipe) id:string,@Param('visitId',ParseUUIDPipe) vid:string,@Query() q:DataQuery){return this.service.qaDetail(r.actor,id,vid,q);}
  @Post(':assignmentId/qa') @Header('Cache-Control','no-store') qaCreate(@Req() r:ActorRequest,@Param('assignmentId',ParseUUIDPipe) id:string,@Body() q:QaCreateQuery){return this.service.qaCreate(r.actor,id,q);}
  @Post(':assignmentId/qa/:visitId/actions') @Header('Cache-Control','no-store') qaMutate(@Req() r:ActorRequest,@Param('assignmentId',ParseUUIDPipe) id:string,@Param('visitId',ParseUUIDPipe) vid:string,@Body() q:QaMutationQuery){return this.service.qaMutate(r.actor,id,vid,q);}
+ @Get(':assignmentId/scenarios/baseline') @Header('Cache-Control','no-store') scenarioBaseline(@Req() r:ActorRequest,@Param('assignmentId',ParseUUIDPipe) id:string,@Query() q:ScenarioBaselineRequest){return this.service.scenarioBaseline(r.actor,id,q);}
+ @Get(':assignmentId/scenarios') @Header('Cache-Control','no-store') scenarioList(@Req() r:ActorRequest,@Param('assignmentId',ParseUUIDPipe) id:string,@Query() q:DataQuery){return this.service.scenarioList(r.actor,id,q);}
+ @Post(':assignmentId/scenarios') @Header('Cache-Control','no-store') scenarioCreate(@Req() r:ActorRequest,@Param('assignmentId',ParseUUIDPipe) id:string,@Body() q:ScenarioCreateRequest){return this.service.scenarioCreate(r.actor,id,q);}
+ @Get(':assignmentId/scenarios/:runId') @Header('Cache-Control','no-store') scenarioDetail(@Req() r:ActorRequest,@Param('assignmentId',ParseUUIDPipe) id:string,@Param('runId',ParseUUIDPipe) rid:string,@Query() q:DataQuery){return this.service.scenarioDetail(r.actor,id,rid,q);}
+ @Post(':assignmentId/scenarios/:runId/actions') @Header('Cache-Control','no-store') scenarioDecide(@Req() r:ActorRequest,@Param('assignmentId',ParseUUIDPipe) id:string,@Param('runId',ParseUUIDPipe) rid:string,@Body() q:ScenarioDecisionRequest){return this.service.scenarioDecide(r.actor,id,rid,q);}
  @Get(':assignmentId/forecast') @Header('Cache-Control','no-store') forecast(@Req() r:ActorRequest,@Param('assignmentId',ParseUUIDPipe) id:string,@Query() q:ForecastRequest){return this.service.forecast(r.actor,id,q);}
  @Get(':assignmentId/reports') @Header('Cache-Control','no-store') savedReports(@Req() r:ActorRequest,@Param('assignmentId',ParseUUIDPipe) id:string,@Query() q:DataQuery){return this.service.savedReports(r.actor,id,q);}
  @Post(':assignmentId/reports') @Header('Cache-Control','no-store') savedReportCreate(@Req() r:ActorRequest,@Param('assignmentId',ParseUUIDPipe) id:string,@Body() q:SavedReportCreate){return this.service.savedReportCreate(r.actor,id,q);}
