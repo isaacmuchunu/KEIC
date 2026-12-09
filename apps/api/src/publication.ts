@@ -1,3 +1,4 @@
+import {pathwayReferenceValid} from './domain/pathway-reference';
 import {Controller,Post,Get,Body,Param,Query,Req,UseGuards,ParseUUIDPipe,Injectable,ConflictException,NotFoundException,ForbiddenException,BadRequestException} from '@nestjs/common';
 import {ApiTags,ApiBearerAuth} from '@nestjs/swagger';
 import {Domain,Prisma} from '@prisma/client';
@@ -51,6 +52,7 @@ export class PublicationService {
    if(grade){const g=await tx.gradeReference.findUnique({where:{curriculumId_code:{curriculumId:period.curriculumId,code:String(grade)}}});
     if(!g||(r.payload.level&&g.level!==r.payload.level)||!await tx.institutionLevel.findFirst({where:{institutionId:r.institutionId,level:g.level,validFrom:{lte:at},OR:[{validUntil:null},{validUntil:{gt:at}}]}}))throw new ConflictException('Invalid grade or institution level');}
    if(r.payload.learningAreaCode&&!await tx.learningAreaReference.findUnique({where:{curriculumId_code:{curriculumId:period.curriculumId,code:String(r.payload.learningAreaCode)}}}))throw new ConflictException('Invalid learning area');
+   if(r.kind==='PATHWAY'&&!await pathwayReferenceValid(tx,period.curriculumId,r.payload))throw new ConflictException('Invalid pathway combination');
    const key=factKey(r);if(keys.has(key))throw new ConflictException('Duplicate logical fact');keys.add(key);
   }
  }
@@ -149,6 +151,7 @@ export class PublicationService {
    case 'COMPETENCY':return {competency:{create:p as unknown as Prisma.CompetencyFactUncheckedCreateWithoutFactInput}};
    case 'FACILITY':return {facility:{create:p as unknown as Prisma.FacilityFactUncheckedCreateWithoutFactInput}};
    case 'ICT_ASSET':return {ict:{create:p as unknown as Prisma.ICTAssetFactUncheckedCreateWithoutFactInput}};
+   case 'PATHWAY':return {pathway:{create:p as unknown as Prisma.PathwayFactUncheckedCreateWithoutFactInput}};
    case 'CONNECTIVITY':return {connectivity:{create:p as unknown as Prisma.ConnectivityFactUncheckedCreateWithoutFactInput}};
   }
  }

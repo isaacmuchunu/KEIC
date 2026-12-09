@@ -1,3 +1,4 @@
+import {readPathway} from './workspace-pathway';
 import {readAdvancedProfile} from './workspace-advanced';
 import {retainSyntheticEvidence} from './domain/evidence-storage';
 import {Controller,Get,Post,Body,Param,Query,Req,UseGuards,Injectable,ForbiddenException,NotFoundException,BadRequestException,ConflictException,ServiceUnavailableException,ParseUUIDPipe,Header} from '@nestjs/common';
@@ -49,6 +50,12 @@ class DataQuery{
  @IsString() @Length(1,80) purpose:string;
 }
 class SectionQuery extends DataQuery{ @Type(()=>Number) @IsInt() @Min(1) @Max(2147483647) publicationVersion:number; }
+class PathwayQuery extends SectionQuery{
+ @IsIn(['G10','G11','G12']) gradeCode:'G10'|'G11'|'G12';
+ @IsOptional() @IsString() @Length(1,80) combinationCode?:string;
+ @IsOptional() @IsUUID() demandPeriodId?:string;
+ @IsOptional() @Type(()=>Number) @IsInt() @Min(0) @Max(49) page?:number;
+}
 class AdvancedProfileQuery extends SectionQuery{
  @IsString() @Length(1,80) profile:string;
  @IsOptional() @IsString() @Length(2,2000) dimensions?:string;
@@ -233,6 +240,15 @@ export class WorkspaceService{
  async qaDetail(actor:string,assignmentId:string,id:string,q:DataQuery){return this.run(actor,async tx=>qaDetail(tx,await this.qaScope(tx,actor,assignmentId,q),id));}
  async qaCreate(actor:string,assignmentId:string,q:QaCreateQuery){return this.dataWrite(actor,async tx=>qaCreate(tx,await this.qaScope(tx,actor,assignmentId,q),q));}
  async qaMutate(actor:string,assignmentId:string,id:string,q:QaMutationQuery){return this.dataWrite(actor,async tx=>qaMutate(tx,await this.qaScope(tx,actor,assignmentId,q),id,q));}
+ async pathway(actor:string,assignmentId:string,q:PathwayQuery){return this.run(actor,async tx=>{
+  const a=(await this.assignments(tx,actor,assignmentId))[0],permission=a?.institution?'indicator:read':'indicator:geographic:read';
+  if(!a||q.domain!=='LEARNERS'||!can(a,q.domain,q.purpose,permission))throw new NotFoundException();
+  const scope=await this.sectionScope(tx,a,q),demand=q.demandPeriodId?await this.sectionScope(tx,a,{...q,periodId:q.demandPeriodId}):scope;
+  const includeResources=can(a,'WORKFORCE',q.purpose,permission)&&can(a,'INFRASTRUCTURE',q.purpose,permission);
+  const result=await readPathway(tx,q,scope.schools,demand.schools,includeResources);
+  await tx.auditEvent.create({data:{actor,action:'workspace.pathway.read',target:q.rootId,detail:{assignmentId,domain:q.domain,purpose:q.purpose,periodId:q.periodId,publicationVersion:q.publicationVersion,combinationCode:q.combinationCode??null,lineageDigest:result.analysis?.lineageDigest??null}}});
+  return result;
+ });}
  async advancedProfile(actor:string,assignmentId:string,q:AdvancedProfileQuery){return this.run(actor,async tx=>{
   const a=(await this.assignments(tx,actor,assignmentId))[0];
   if(!a||!can(a,q.domain,q.purpose,a.institution?'indicator:read':'indicator:geographic:read'))throw new NotFoundException();
@@ -620,6 +636,7 @@ export class WorkspaceController{
  @Post(':assignmentId/rules/:ruleId/decisions') @Header('Cache-Control','no-store') ruleDecision(@Req() r:ActorRequest,@Param('assignmentId',ParseUUIDPipe) id:string,@Param('ruleId',ParseUUIDPipe) rid:string,@Body() q:RuleDecision){return this.service.ruleDecision(r.actor,id,rid,q);}
  @Get(':assignmentId/inbox') @Header('Cache-Control','no-store') inbox(@Req() r:ActorRequest,@Param('assignmentId',ParseUUIDPipe) id:string,@Query() q:DataQuery){return this.service.inbox(r.actor,id,q);}
  @Post(':assignmentId/inbox/:notificationId/read') @Header('Cache-Control','no-store') inboxRead(@Req() r:ActorRequest,@Param('assignmentId',ParseUUIDPipe) id:string,@Param('notificationId',ParseUUIDPipe) nid:string,@Body() q:DataQuery){return this.service.inboxRead(r.actor,id,nid,q);}
+ @Get(':assignmentId/pathways') @Header('Cache-Control','no-store') pathway(@Req() r:ActorRequest,@Param('assignmentId',ParseUUIDPipe) id:string,@Query() q:PathwayQuery){return this.service.pathway(r.actor,id,q);}
  @Get(':assignmentId/advanced') @Header('Cache-Control','no-store') advancedProfile(@Req() r:ActorRequest,@Param('assignmentId',ParseUUIDPipe) id:string,@Query() q:AdvancedProfileQuery){return this.service.advancedProfile(r.actor,id,q);}
  @Get(':assignmentId/institutions/:schoolId/identity') @Header('Cache-Control','no-store') institutionIdentity(@Req() r:ActorRequest,@Param('assignmentId',ParseUUIDPipe) id:string,@Param('schoolId',ParseUUIDPipe) sid:string,@Query() q:DataQuery){return this.service.institutionIdentity(r.actor,id,sid,q);}
  @Get(':assignmentId/administration') @Header('Cache-Control','no-store') administration(@Req() r:ActorRequest,@Param('assignmentId',ParseUUIDPipe) id:string,@Query() q:DataQuery){return this.service.administration(r.actor,id,q);}
