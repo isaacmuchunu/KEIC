@@ -2,6 +2,7 @@
 name: keic-synthetic
 x-api-env: &api-env
   NODE_ENV: development
+  KEIC_RELEASE_MODE: SYNTHETIC
   DATABASE_URL: postgresql://keic:${KEIC_DB_PASSWORD:?Set a URL-safe disposable database password}@db:5432/keic_synthetic
   PORT: "3000"
   KEIC_DISPOSABLE_DB: "YES"
@@ -77,6 +78,9 @@ services:
     security_opt: ["no-new-privileges:true"]
     cap_drop: [ALL]
     mem_limit: 768m
+    pids_limit: 128
+    init: true
+    restart: on-failure:3
     healthcheck:
       test: ["CMD", "node", "-e", "fetch('http://127.0.0.1:3000/api/v1/health/ready').then(r=>{if(!r.ok)process.exit(1)}).catch(()=>process.exit(1))"]
       interval: 5s
@@ -95,6 +99,15 @@ services:
     security_opt: ["no-new-privileges:true"]
     cap_drop: [ALL]
     mem_limit: 512m
+    pids_limit: 96
+    init: true
+    restart: on-failure:3
+    healthcheck:
+      test: ["CMD", "node", "-e", "const t=JSON.parse(require('node:fs').readFileSync('/tmp/keic-worker-heartbeat.json','utf8')).at;const age=Date.now()-t;if(!Number.isFinite(age)||age<0||age>150000)process.exit(1)"]
+      interval: 10s
+      timeout: 3s
+      retries: 18
+      start_period: 15s
   web:
     build:
       context: ./apps/web
@@ -108,6 +121,9 @@ services:
       api:
         condition: service_healthy
     security_opt: ["no-new-privileges:true"]
+    cap_drop: [ALL]
+    mem_limit: 128m
+    pids_limit: 64
 volumes:
   keic-db:
 networks:

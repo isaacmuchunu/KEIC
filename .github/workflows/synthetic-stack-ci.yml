@@ -7,6 +7,7 @@ on:
       - 'apps/analytics/**'
       - 'apps/web/**'
       - '.github/workflows/synthetic-stack-ci.yml'
+      - 'scripts/synthetic-smoke.cjs'
   pull_request:
 permissions:
   contents: read
@@ -31,6 +32,12 @@ jobs:
           curl --fail --silent http://127.0.0.1:8080/api/v1/health/ready
           curl --fail --silent http://127.0.0.1:8080/ >/dev/null
           test "$(curl --silent -o /dev/null -w '%{http_code}' http://127.0.0.1:8080/api/v1/workspace/contexts)" = 401
+      - name: Bounded proxy smoke and operational snapshot
+        run: |
+          set -euo pipefail
+          node scripts/synthetic-smoke.cjs
+          docker compose -f compose.synthetic.yml exec -T api node scripts/operational-check.cjs
+          test "$(docker inspect --format '{{.State.Health.Status}}' "$(docker compose -f compose.synthetic.yml ps -q worker)")" = healthy
       - name: Redacted service diagnostics
         if: failure()
         run: docker compose -f compose.synthetic.yml logs --no-color --tail=50 db-init api web analytics worker
