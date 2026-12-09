@@ -1,4 +1,5 @@
 import {test,expect,type Page} from '@playwright/test';
+import {fixtureExecution,fixtureTaskId,fixtureWorkerId,fixtureArtifact,fixtureHash} from '../../src/lib/synthetic/execution';
 import {fixtureSection,fixtureReport,fixtureValues} from '../../src/lib/synthetic/workspace';
 import {fixtureIntervention,fixtureInterventionRegister,fixtureInterventionId,fixtureTitle,fixtureAuthorityId,fixtureProposalId,fixtureRecommendation,fixtureCase,fixtureEvaluation} from '../../src/lib/synthetic/interventions';
 async function openRegister(page:Page,role:'county'|'hoi'){
@@ -43,4 +44,30 @@ test('draft editor binds evidence and milestones, saves only after confirmation'
  const next=(days:number)=>new Date(Date.now()+days*86400000).toISOString().slice(0,16);
  await page.getByLabel('Completion deadline (EAT)').fill(next(30));await page.getByLabel('Milestone 1',{exact:true}).fill('Validate establishment');await page.getByLabel('Due date (EAT)').fill(next(7));await page.getByRole('checkbox').check();
  await page.getByRole('button',{name:'Save draft'}).click();await expect(page.getByRole('heading',{name:fixtureTitle})).toBeVisible();expect(writes).toBe(1);
+});
+
+test('geographic implementation oversight never exposes mutation controls',async({page})=>{
+ await page.route('**/api/v1/workspace/*/interventions/'+fixtureInterventionId+'?*',route=>route.fulfill({json:fixtureIntervention(true,'IN_PROGRESS',11)}));
+ await page.route('**/api/v1/workspace/*/interventions/'+fixtureInterventionId+'/execution?*',route=>route.fulfill({json:fixtureExecution(true,'IN_PROGRESS',11)}));
+ await openRegister(page,'county');await page.getByRole('button',{name:'Open '+fixtureTitle}).click();await page.getByRole('button',{name:'Implementation',exact:true}).click();
+ await expect(page.getByRole('heading',{name:'Implementation progress'})).toBeVisible();await expect(page.getByText(fixtureArtifact,{exact:true})).toBeVisible();
+ for(const name of ['Start task','Add evidence','Complete task','Request verification','Assign milestones'])await expect(page.getByRole('button',{name,exact:true})).toHaveCount(0);
+});
+test('assignment and execution require confirmation and both versions',async({page})=>{
+ let version=8,state='APPROVED',writes=0;
+ const base='**/api/v1/workspace/*/interventions/'+fixtureInterventionId;
+ await page.route(base+'?*',route=>route.fulfill({json:fixtureIntervention(false,state,version)}));
+ await page.route(base+'/execution?*',route=>route.fulfill({json:fixtureExecution(false,state,version)}));
+ async function write(route:any,expected:number,next:string,check:(b:any)=>void){const b=route.request().postDataJSON();expect(b.rootId).toBe('school');expect(b.expectedVersion).toBe(expected);check(b);writes++;version++;state=next;await route.fulfill({json:{id:fixtureInterventionId,state,version,synthetic:true}})}
+ await page.route(base+'/assign',route=>write(route,8,'ASSIGNED',b=>expect(b.assignments).toEqual([{milestoneKey:1,assigneeId:fixtureWorkerId}])));
+ await page.route(base+'/tasks/'+fixtureTaskId+'/actions',route=>write(route,version,'IN_PROGRESS',b=>{expect(b.taskVersion).toBe(version-9);expect(b.action).toBe(version===9?'start':'complete')}));
+ await page.route(base+'/tasks/'+fixtureTaskId+'/evidence',route=>write(route,10,'IN_PROGRESS',b=>{expect(b.taskVersion).toBe(1);expect(b.artifactRef).toBe(fixtureArtifact);expect(b.artifactHash).toBe(fixtureHash)}));
+ await page.route(base+'/complete',route=>write(route,12,'AWAITING_VERIFICATION',()=>{}));
+ await openRegister(page,'hoi');await page.getByRole('button',{name:'Open '+fixtureTitle}).click();await page.getByRole('button',{name:'Implementation',exact:true}).click();
+ async function confirm(name:string){await page.getByLabel('Decision rationale').fill('Reviewed current synthetic record');await page.getByRole('checkbox').check();await page.getByRole('button',{name,exact:true}).click()}
+ await page.getByLabel('Worker for Validate establishment').selectOption(fixtureWorkerId);await confirm('Assign milestones');
+ await page.getByRole('button',{name:'Start task'}).click();await confirm('Confirm start');
+ await page.getByRole('button',{name:'Add evidence'}).click();await page.getByLabel('Synthetic artifact reference').fill(fixtureArtifact);await page.getByLabel('Declared SHA-256').fill(fixtureHash);await page.getByLabel('Evidence description').fill('Synthetic evidence reviewed');await confirm('Register evidence');
+ await page.getByRole('button',{name:'Complete task'}).click();await confirm('Confirm completion');
+ await confirm('Request verification');await expect(page.getByText('Decision recorded by the server.')).toBeVisible();expect(writes).toBe(5);
 });

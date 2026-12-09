@@ -71,16 +71,23 @@ test('E11 evidence-bound proposal, revision, distinct approvals and monetary aut
  const exec=new InterventionExecutionService(risk,service);
  const common={...scope,rationale:'Synthetic implementation workflow'};
  await assert.rejects(()=>exec.assign(reviewer.id,i.id,{...common,expectedVersion:8,assignments:[]}),e=>e.getStatus()===400);
- assert.equal((await exec.assign(reviewer.id,i.id,{...common,expectedVersion:8,assignments:[{milestoneKey:1,assigneeId:author.id}]})).state,'ASSIGNED');
+ const pre=await ws.executionDetail(reviewer.id,r.id,i.id,wq);
+ assert.equal(pre.canAssign,true);assert.ok(pre.assignees.some(a=>a.id===author.id));
+ assert.equal((await ws.executionAssign(reviewer.id,r.id,i.id,{...wq,...common,expectedVersion:8,assignments:[{milestoneKey:1,assigneeId:author.id}]})).state,'ASSIGNED');
  const task=(await exec.read(author.id,i.id,scope)).tasks[0];
  await assert.rejects(()=>exec.task(reviewer.id,i.id,task.id,{...common,expectedVersion:9,taskVersion:0,action:'start'}),e=>e.getStatus()===403);
- await exec.task(author.id,i.id,task.id,{...common,expectedVersion:9,taskVersion:0,action:'start'});
+ const workerView=await ws.executionDetail(author.id,a.id,i.id,wq);
+ assert.equal(workerView.tasks[0].canStart,true);assert.equal((await ws.executionDetail(reviewer.id,r.id,i.id,wq)).tasks[0].canStart,false);
+ await assert.rejects(()=>ws.executionTask(reviewer.id,r.id,i.id,task.id,{...wq,...common,expectedVersion:9,taskVersion:0,action:'start'}),e=>e.getStatus()===403);
+ await ws.executionTask(author.id,a.id,i.id,task.id,{...wq,...common,expectedVersion:9,taskVersion:0,action:'start'});
  await assert.rejects(()=>exec.task(author.id,i.id,task.id,{...common,expectedVersion:10,taskVersion:1,action:'complete'}),e=>e.getStatus()===409);
- const proof=await exec.evidence(author.id,i.id,task.id,{...common,expectedVersion:10,taskVersion:1,artifactRef:'DEMO-EVIDENCE:staffing-review',artifactHash:'a'.repeat(64),description:'Synthetic declared implementation evidence'});
+ const proof=await ws.executionEvidence(author.id,a.id,i.id,task.id,{...wq,...common,expectedVersion:10,taskVersion:1,artifactRef:'DEMO-EVIDENCE:staffing-review',artifactHash:'a'.repeat(64),description:'Synthetic declared implementation evidence'});
  assert.equal(proof.artifactVerification,'DECLARED_HASH_NOT_BYTE_VERIFIED');
  await assert.rejects(()=>db.interventionEvidence.update({where:{id:proof.evidenceId},data:{description:'rewrite'}}));
- await exec.task(author.id,i.id,task.id,{...common,expectedVersion:11,taskVersion:2,action:'complete'});
- assert.equal((await exec.complete(reviewer.id,i.id,{...common,expectedVersion:12})).state,'AWAITING_VERIFICATION');
+ assert.equal((await ws.executionDetail(author.id,a.id,i.id,wq)).tasks[0].canComplete,true);
+ await ws.executionTask(author.id,a.id,i.id,task.id,{...wq,...common,expectedVersion:11,taskVersion:2,action:'complete'});
+ assert.equal((await ws.executionDetail(reviewer.id,r.id,i.id,wq)).canComplete,true);
+ assert.equal((await ws.executionComplete(reviewer.id,r.id,i.id,{...wq,...common,expectedVersion:12})).state,'AWAITING_VERIFICATION');
  assert.equal((await exec.read(author.id,i.id,scope)).tasks[0].state,'COMPLETED');
  assert.equal(await db.outcomeVerification.count({where:{interventionId:i.id}}),0);
  const verifier=await db.principal.create({data:{issuer:'https://keic.invalid/test',subject:'demo-e11-verifier'}});
@@ -129,6 +136,7 @@ test('E11 evidence-bound proposal, revision, distinct approvals and monetary aut
  const nq={...wq,rootId:root.id};const register=await ws.interventionList(national.id,nationalAssignment.id,nq);
  assert.equal(register.items.length,1);assert.equal(register.readOnly,true);assert.equal(register.eligibleCases.length,0);
  const read=await ws.interventionDetail(national.id,nationalAssignment.id,i.id,nq);assert.equal(read.readOnly,true);assert.equal(read.actions.length,0);assert.equal(read.authorities.length,0);
+ const oversight=await ws.executionDetail(national.id,nationalAssignment.id,i.id,nq);assert.equal(oversight.readOnly,true);assert.equal(oversight.canAssign,false);assert.equal(oversight.canComplete,false);assert.ok(oversight.tasks.every(t=>!t.canStart&&!t.canRecord&&!t.canComplete));
  await assert.rejects(()=>ws.interventionAction(national.id,nationalAssignment.id,i.id,{...nq,expectedVersion:17,action:'cancel',rationale:'Unauthorized geographic mutation'}),e=>e.getStatus()===404);
  }finally{await db.$disconnect();}
 });
