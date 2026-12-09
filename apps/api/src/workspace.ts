@@ -1,4 +1,4 @@
-import {Controller,Get,Post,Body,Param,Query,Req,UseGuards,Injectable,ForbiddenException,NotFoundException,BadRequestException,ServiceUnavailableException,ParseUUIDPipe,Header} from '@nestjs/common';
+import {Controller,Get,Post,Body,Param,Query,Req,UseGuards,Injectable,ForbiddenException,NotFoundException,BadRequestException,ConflictException,ServiceUnavailableException,ParseUUIDPipe,Header} from '@nestjs/common';
 import {ApiTags,ApiBearerAuth,IntersectionType} from '@nestjs/swagger';
 import {Domain,Prisma,Tier} from '@prisma/client';
 import {IsUUID,IsEnum,IsString,Length,IsOptional,IsInt,Min,Max,IsIn,IsISO8601} from 'class-validator';
@@ -16,6 +16,7 @@ import {metrics,metric} from './domain/analytics';
 import {topology} from './domain/geographic';
 import {riskNext,type RiskAction} from './domain/workflow';
 import {RiskService,Draft,Revision,Decision} from './risk';
+import {exportCsv} from './domain/export';
 import {administrationRead} from './workspace-administration';
 import {canonical} from './domain/import-validation';
 import {freshness} from './domain/cross-domain';
@@ -356,7 +357,23 @@ export class WorkspaceService{
   await tx.auditEvent.create({data:{actor,action:'workspace.section.read',target:root.id,detail:{assignmentId,section,domain:q.domain,purpose:q.purpose}}});
   return {section,root:{id:root.id,code:root.code,name:root.name,tier:root.tier},result,synthetic:true};
  });}
- async report(actor:string,assignmentId:string,q:ReportQuery){return this.run(actor,async tx=>{
+ async exportReport(actor:string,assignmentId:string,q:ReportQuery){return this.run(actor,async tx=>{
+  const a=(await this.assignments(tx,actor,assignmentId))[0];
+  if(!a||!can(a,q.domain,q.purpose,'report:export'))throw new NotFoundException();
+  const report=await this.report(actor,assignmentId,{...q,geometryMode:'NONE'},tx);
+  const latest=await tx.dataPublication.findFirst({where:{synthetic:true},orderBy:{version:'desc'}});
+  if(!latest||latest.version!==q.publicationVersion)throw new ConflictException('Export requires current publication');
+  const schoolIds=report.kind==='INSTITUTION'?[q.rootId]:(await this.sectionScope(tx,a,q)).schools;
+  const complete=(s:{status:string;value:string|null;expectedInstitutions:number;reportingInstitutions:number;missingMeasureRows:number})=>s.status==='AVAILABLE'&&s.value!==null&&s.expectedInstitutions>0&&s.reportingInstitutions===s.expectedInstitutions&&s.missingMeasureRows===0;
+  if(!complete(report.total)||report.kind==='GEOGRAPHIC'&&(report.unmappedInstitutionCount>0||report.items.some(i=>!complete(i.statistics))))throw new ConflictException('Export quality gate: incomplete, suppressed or unmapped data');
+  const entries=await tx.publicationEntry.findMany({where:{publicationId:latest.id,fact:{institutionId:{in:schoolIds},periodId:q.periodId,domain:q.domain,state:'PUBLISHED',snapshot:{state:'PUBLISHED',batch:{state:'PUBLISHED',synthetic:true,purpose:q.purpose,source:{enabled:true,sensitivity:'INTERNAL',allowedPurposes:{has:q.purpose},domains:{has:q.domain}}}}}},select:{fact:{select:{snapshot:{select:{observedAt:true,batch:{select:{source:{select:{refreshHours:true,code:true}}}}}}}}},take:10001});
+  const now=new Date();if(!entries.length||entries.length>10000||entries.some(e=>{const x=e.fact.snapshot,h=x.batch.source.refreshHours,age=(+now-+x.observedAt)/3600000;return !x.batch.source.code.startsWith('DEMO-')||h===null||age<0||age>h;}))throw new ConflictException('Export quality gate: source freshness unavailable or stale');
+  const rows=[{name:report.root!.name,code:report.root!.code,statistics:report.total},...(report.kind==='GEOGRAPHIC'?report.items:[])];
+  const csv=exportCsv([['environment','publication_version','period_id','domain','metric','area_code','area','unit','value','status','reporting','expected','coverage_percent'],...rows.map(r=>['SYNTHETIC_DRAFT',q.publicationVersion,q.periodId,q.domain,q.metric,r.code,r.name,r.statistics.unit,r.statistics.value===null?null:Number(r.statistics.value),r.statistics.status,r.statistics.reportingInstitutions,r.statistics.expectedInstitutions,r.statistics.coveragePercent===null?null:Number(r.statistics.coveragePercent)])]);
+  await tx.auditEvent.create({data:{actor,action:'workspace.report.export',target:q.rootId,detail:{assignmentId,domain:q.domain,purpose:q.purpose,metric:q.metric,publicationVersion:q.publicationVersion,rows:rows.length,synthetic:true}}});
+  return {filename:'KEIC-SYNTHETIC-'+q.metric+'-v'+q.publicationVersion+'.csv',csv,synthetic:true};
+ });}
+ async report(actor:string,assignmentId:string,q:ReportQuery,existingTx?:Prisma.TransactionClient){const work=async(tx:Prisma.TransactionClient)=>{
   const a=(await this.assignments(tx,actor,assignmentId))[0];
   if(!a||!can(a,q.domain,q.purpose,a.institution?'indicator:read':'indicator:geographic:read')||metric(q.metric)?.domain!==q.domain)throw new NotFoundException();
   if(a.institution){
@@ -392,7 +409,7 @@ export class WorkspaceService{
   const report=await this.geo.evaluate(actor,{...q,groupBy:groupFor(root.tier)},tx);
   await tx.auditEvent.create({data:{actor,action:'workspace.report.read',target:q.rootId,detail:{assignmentId,domain:q.domain,purpose:q.purpose}}});
   return {kind:'GEOGRAPHIC' as const,...report};
- });}
+ };return existingTx?work(existingTx):this.run(actor,work);}
 }
 @ApiTags('workspace') @ApiBearerAuth() @UseGuards(AuthGuard)
 @Controller('workspace')
@@ -430,5 +447,6 @@ export class WorkspaceController{
  @Post(':assignmentId/inbox/:notificationId/read') @Header('Cache-Control','no-store') inboxRead(@Req() r:ActorRequest,@Param('assignmentId',ParseUUIDPipe) id:string,@Param('notificationId',ParseUUIDPipe) nid:string,@Body() q:DataQuery){return this.service.inboxRead(r.actor,id,nid,q);}
  @Get(':assignmentId/administration') @Header('Cache-Control','no-store') administration(@Req() r:ActorRequest,@Param('assignmentId',ParseUUIDPipe) id:string,@Query() q:DataQuery){return this.service.administration(r.actor,id,q);}
  @Get(':assignmentId/activity') @Header('Cache-Control','no-store') activity(@Req() r:ActorRequest,@Param('assignmentId',ParseUUIDPipe) id:string,@Query() q:DataQuery){return this.service.activity(r.actor,id,q);}
+ @Get(':assignmentId/export') @Header('Cache-Control','no-store') exportReport(@Req() r:ActorRequest,@Param('assignmentId',ParseUUIDPipe) id:string,@Query() q:ReportQuery){return this.service.exportReport(r.actor,id,q);}
  @Get(':assignmentId/report') @Header('Cache-Control','no-store') report(@Req() r:ActorRequest,@Param('assignmentId',ParseUUIDPipe) id:string,@Query() q:ReportQuery){return this.service.report(r.actor,id,q);}
 }
