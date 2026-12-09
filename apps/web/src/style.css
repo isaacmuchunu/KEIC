@@ -5,6 +5,7 @@
 @source "./Workspace.tsx";
 @source "./Sections.tsx";
 @source "./components";
+@source "./features";
 @theme {
  --color-keic-navy: #20365e;
  --color-keic-deep: #192e51;
